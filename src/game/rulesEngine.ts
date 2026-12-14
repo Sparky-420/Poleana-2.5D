@@ -3,16 +3,25 @@ import {
   BIFURCATION_BY_TRACK,
   LIBERTAD_STEP,
   MAX_TRACK_STEPS,
+  POLICE_HOME_STEPS,
   SEAT_GEOMETRIES,
   getCoordYXForTrackIndex,
   getTokenGridPoint,
+  getTokenLogicalPosition,
   getTrackIndexForSteps,
   isTrackIndexSafe,
 } from './boardGeometry';
 import { COLOR_PALETTE } from './i18n';
+import {
+  TURN_ORDER,
+  getNextActivePlayerIdx,
+  getStartingPlayerIdx,
+  shouldIncrementTurnRound,
+} from './turnSystem';
 import type {
   AIDifficulty,
   AltLanePos,
+  EngineSignal,
   GameLogEntry,
   GameMode,
   GameState,
@@ -25,10 +34,20 @@ import type {
   TokenState,
 } from './types';
 
+export { TURN_ORDER, getNextActivePlayerIdx, getStartingPlayerIdx };
+
+// Counter-clockwise seat presets (Azul=0, Rojo=3, Amarillo=2, Verde=1)
 const SEAT_ASSIGNMENTS: Record<2 | 3 | 4, Array<0 | 1 | 2 | 3>> = {
   2: [0, 2],
-  3: [0, 1, 2],
-  4: [0, 1, 2, 3],
+  3: [0, 3, 2],
+  4: [0, 3, 2, 1],
+};
+
+const COLOR_TO_SEAT: Record<PlayerColor, 0 | 1 | 2 | 3> = {
+  blue: 0,
+  green: 1,
+  yellow: 2,
+  red: 3,
 };
 
 /**
@@ -74,23 +93,45 @@ export const RELEASE_RULES_TABLE: readonly ReleaseRuleSpec[] = [
 ];
 
 export function createInitialGameState(setup: MatchSetup): GameState {
+  const corruptPoliceEnabled = Boolean(setup.corruptPoliceEnabled);
   const seatIndices = SEAT_ASSIGNMENTS[setup.playerCount];
-  const players: PlayerState[] = seatIndices.map((seatIdx, idx) => {
+  const players: PlayerState[] = seatIndices.map((defaultSeatIdx, idx) => {
+    const seatCfg = setup.seats[idx];
+    const seatIdx = seatCfg?.color ? COLOR_TO_SEAT[seatCfg.color] : defaultSeatIdx;
     const geom = SEAT_GEOMETRIES[seatIdx];
     const pal = COLOR_PALETTE[geom.color];
-    const seatCfg = setup.seats[idx];
     const name = seatCfg?.name?.trim() || pal.leaderDefault;
     const tokens: TokenState[] = [0, 1, 2, 3].map((tIdx) => ({
       id: `p${seatIdx}_t${tIdx}`,
       ownerIndex: idx,
       tokenNumber: tIdx,
       codeName: pal.squadNames[tIdx],
+      isPolice: false,
+      prisonState: 'ENCARCELADO',
       location: 'CELDA',
+      logicalCoordYX: null, // Strictly null while ENCARCELADO
       stepsWalked: -1,
       trackIndex: null,
       altLane: null,
       cantonSlot: null,
     }));
+
+    if (corruptPoliceEnabled) {
+      tokens.push({
+        id: `p${seatIdx}_police`,
+        ownerIndex: idx,
+        tokenNumber: 4,
+        codeName: pal.policeName,
+        isPolice: true,
+        prisonState: 'EN_CIRCUITO',
+        location: 'TRACK',
+        logicalCoordYX: getCoordYXForTrackIndex(geom.colored3Index),
+        stepsWalked: POLICE_HOME_STEPS, // Starts on own colored '3' tile
+        trackIndex: geom.colored3Index,
+        altLane: null,
+        cantonSlot: null,
+      });
+    }
 
     return {
       id: `player_${seatIdx}`,
@@ -105,14 +146,20 @@ export function createInitialGameState(setup: MatchSetup): GameState {
     };
   });
 
-  const first = players[0];
+  // Fixed opening order: AZUL -> ROJO -> AMARILLO -> VERDE (no preliminary rolls)
+  const startingPlayerIdx = getStartingPlayerIdx(players);
+  const starter = players[startingPlayerIdx];
+  const starterPal = COLOR_PALETTE[starter.color];
+
   return {
     mode: setup.mode,
+    corruptPoliceEnabled,
     difficulty: setup.difficulty,
     players,
-    currentPlayerIdx: 0,
+    startingPlayerIdx,
+    currentPlayerIdx: startingPlayerIdx,
     turnNumber: 1,
-    phase: first.isAI ? 'AI_THINKING' : 'AWAIT_ROLL',
+    phase: 'ESPERANDO_TIRADA',
     dice: [6, 3],
     remainingDice: [],
     pendingBonusSteps: [],
@@ -124,12 +171,84 @@ export function createInitialGameState(setup: MatchSetup): GameState {
     legalMoves: [],
     logs: [
       {
-        id: 'init_0',
+        id: 'start_0',
         turn: 1,
-        playerColor: first.color,
-        textEs: 'Inicia la Poleana en Lecumberri. ¡Saca suma 6, 6+3 o 6+6 para salir!',
-        textEn: 'Poleana begins at Lecumberri. Roll sum 6, 6+3, or 6+6 to break out!',
+        playerColor: starter.color,
+        textEs: `Fuga iniciada en orden fijo (Azul → Rojo → Amarillo → Verde)${corruptPoliceEnabled ? ' · Policías corruptos activos' : ''}. Abre ${starterPal.teamEs} (${starter.name}).`,
+        textEn: `Breakout started in fixed order (Blue → Red → Yellow → Green)${corruptPoliceEnabled ? ' · Corrupt police enabled' : ''}. ${starterPal.teamEn} (${starter.name}) opens.`,
         tone: 'neutral',
+      },
+    ],
+    lastSignals: [
+      {
+        type: 'PHASE_CHANGED',
+        phase: 'ESPERANDO_TIRADA',
+        activeColor: starter.color,
+      },
+    ],
+  };
+}
+
+export function beginDiceRoll(state: GameState): GameState {
+  if (state.phase !== 'ESPERANDO_TIRADA') return state;
+  const active = state.players[state.currentPlayerIdx];
+  return {
+    ...state,
+    phase: 'MOSTRANDO_DADOS',
+    lastSignals: [
+      {
+        type: 'PHASE_CHANGED',
+        phase: 'MOSTRANDO_DADOS',
+        activeColor: active.color,
+      },
+    ],
+  };
+}
+
+export function validateMoveSelection(state: GameState, move: LegalMoveOption): GameState {
+  const active = state.players[state.currentPlayerIdx];
+  const isLegal = state.legalMoves.some((m) => m.id === move.id);
+  if (!isLegal) return state;
+  return {
+    ...state,
+    phase: 'VALIDANDO_MOVIMIENTO',
+    lastSignals: [
+      {
+        type: 'PHASE_CHANGED',
+        phase: 'VALIDANDO_MOVIMIENTO',
+        activeColor: active.color,
+      },
+    ],
+  };
+}
+
+export function enterCaptureResolution(state: GameState): GameState {
+  if (state.phase === 'PARTIDA_TERMINADA' || state.winnerIndex !== null) return state;
+  const active = state.players[state.currentPlayerIdx];
+  return {
+    ...state,
+    phase: 'RESOLVIENDO_CAPTURA',
+    lastSignals: [
+      {
+        type: 'PHASE_CHANGED',
+        phase: 'RESOLVIENDO_CAPTURA',
+        activeColor: active.color,
+      },
+    ],
+  };
+}
+
+export function enterFinalizingTurn(state: GameState): GameState {
+  if (state.phase === 'PARTIDA_TERMINADA' || state.winnerIndex !== null) return state;
+  const active = state.players[state.currentPlayerIdx];
+  return {
+    ...state,
+    phase: 'FINALIZANDO_TURNO',
+    lastSignals: [
+      {
+        type: 'PHASE_CHANGED',
+        phase: 'FINALIZANDO_TURNO',
+        activeColor: active.color,
       },
     ],
   };
@@ -177,7 +296,7 @@ function hasAnyTowerAtTrack(state: GameState, trackIndex: number): boolean {
   const counts = new Map<number, number>();
   for (const p of state.players) {
     for (const t of p.tokens) {
-      if (t.location === 'TRACK' && t.trackIndex === trackIndex) {
+      if (!t.isPolice && t.location === 'TRACK' && t.trackIndex === trackIndex) {
         counts.set(t.ownerIndex, (counts.get(t.ownerIndex) ?? 0) + 1);
       }
     }
@@ -204,8 +323,9 @@ function getCapturableTokensAt(
     const rivalOnTile = p.tokens.filter(
       (tok) => tok.location === 'TRACK' && tok.trackIndex === trackIndex
     );
-    // Towers (2+ rival tokens on same tile) are immune and cannot be captured
-    if (rivalOnTile.length >= 2) return;
+    const rivalPrisonersCount = rivalOnTile.filter((tok) => !tok.isPolice).length;
+    // Towers (2+ rival prisoner tokens on same tile) are immune and cannot be captured
+    if (rivalPrisonersCount >= 2) return;
     for (const tok of rivalOnTile) {
       targets.push(tok);
     }
@@ -215,19 +335,22 @@ function getCapturableTokensAt(
 
 /**
  * Checks whether landing on trackIndex is legal for moverPlayerIdx:
- * - Own tokens cannot exceed 2 (tower cap)
- * - Rival towers (2+) block landing
- * - Safe rival singletons block landing (no rival coexistence)
+ * - Own prisoner tokens cannot exceed 2 (tower cap)
+ * - Rival towers (2+ prisoner tokens) block landing
+ * - Safe rival tokens block landing (no rival coexistence)
  */
 function canLandOnTrack(
   state: GameState,
   moverPlayerIdx: number,
   trackIndex: number,
-  incomingCount: 1 | 2
+  incomingCount: 1 | 2,
+  incomingIsPolice = false
 ): { ok: boolean; victims: TokenState[] } {
   const onTile = getTokensAtTrack(state, trackIndex);
-  const ownCount = onTile.filter((t) => t.ownerIndex === moverPlayerIdx).length;
-  if (ownCount + incomingCount > 2) {
+  const ownInmateCount = onTile.filter(
+    (t) => t.ownerIndex === moverPlayerIdx && !t.isPolice
+  ).length;
+  if (!incomingIsPolice && ownInmateCount + incomingCount > 2) {
     return { ok: false, victims: [] };
   }
 
@@ -243,9 +366,9 @@ function canLandOnTrack(
     return { ok: true, victims: [] };
   }
 
-  // Any rival tower blocks landing
+  // Any rival prisoner tower blocks landing
   for (const arr of rivalsByOwner.values()) {
-    if (arr.length >= 2) {
+    if (arr.filter((t) => !t.isPolice).length >= 2) {
       return { ok: false, victims: [] };
     }
   }
@@ -290,10 +413,14 @@ function isTrackAndCantonPathClear(
 }
 
 function getPartnerTokenInTower(player: PlayerState, token: TokenState): TokenState | null {
-  if (token.location !== 'TRACK' || token.trackIndex === null) return null;
+  if (token.isPolice || token.location !== 'TRACK' || token.trackIndex === null) return null;
   return (
     player.tokens.find(
-      (t) => t.id !== token.id && t.location === 'TRACK' && t.trackIndex === token.trackIndex
+      (t) =>
+        !t.isPolice &&
+        t.id !== token.id &&
+        t.location === 'TRACK' &&
+        t.trackIndex === token.trackIndex
     ) || null
   );
 }
@@ -302,10 +429,57 @@ function makeMoveCoordYX(
   seatIndex: 0 | 1 | 2 | 3,
   tokenNumber: number,
   toSteps: number,
-  toAltLane: AltLanePos | null
+  toAltLane: AltLanePos | null,
+  isPolice = false
 ): GridCoordYX {
-  const gp = getTokenGridPoint(seatIndex, tokenNumber, toSteps, toAltLane);
+  const gp = getTokenGridPoint(seatIndex, tokenNumber, toSteps, toAltLane, isPolice);
   return { y: Math.floor(gp.y), x: Math.floor(gp.x) };
+}
+
+function buildPoliceAdvanceMove(
+  state: GameState,
+  playerIdx: number,
+  token: TokenState,
+  diceUsed: number[],
+  steps: number,
+  kindOverride?: LegalMoveOption['kind']
+): LegalMoveOption | null {
+  if (!token.isPolice || token.location !== 'TRACK') return null;
+  const player = state.players[playerIdx];
+  const seat = SEAT_GEOMETRIES[player.seatIndex];
+  const startTrack = token.trackIndex ?? seat.colored3Index;
+
+  for (let k = 1; k < steps; k++) {
+    if (hasAnyTowerAtTrack(state, (startTrack + k) % 60)) {
+      return null;
+    }
+  }
+
+  const toTrackIndex = (startTrack + steps) % 60;
+  const landing = canLandOnTrack(state, playerIdx, toTrackIndex, 1, true);
+  if (!landing.ok) return null;
+
+  const toSteps = (toTrackIndex - seat.salidaIndex + 60) % 60;
+  const kind = kindOverride ?? 'ADVANCE';
+  return {
+    id: `${token.id}_${kind}_${diceUsed.join('+')}_${toTrackIndex}`,
+    tokenId: token.id,
+    isPoliceMove: true,
+    fromTrackIndex: startTrack,
+    priorityTier: landing.victims.length > 0 ? 'PEGAR' : 'MOVER',
+    kind,
+    diceUsed,
+    steps,
+    fromSteps: token.stepsWalked,
+    toSteps,
+    toTrackIndex,
+    toAltLane: null,
+    toCantonSlot: null,
+    toCoordYX: makeMoveCoordYX(player.seatIndex, token.tokenNumber, toSteps, null, true),
+    willCaptureTokenIds: landing.victims.map((v) => v.id),
+    willReachLibertad: false,
+    willLandSafeShadow: isTrackIndexSafe(toTrackIndex),
+  };
 }
 
 function buildTrackOrCantonAdvanceMove(
@@ -316,6 +490,9 @@ function buildTrackOrCantonAdvanceMove(
   steps: number,
   kindOverride?: LegalMoveOption['kind']
 ): LegalMoveOption | null {
+  if (token.isPolice) {
+    return buildPoliceAdvanceMove(state, playerIdx, token, diceUsed, steps, kindOverride);
+  }
   if (token.location === 'CELDA' || token.location === 'LIBERTAD' || token.location === 'ALT_LANE') {
     return null;
   }
@@ -675,7 +852,9 @@ export function computeLegalMoves(state: GameState): LegalMoveOption[] {
   const uniqueDice = Array.from(new Set(rem));
   for (const d of uniqueDice) {
     for (const tok of player.tokens) {
-      if (tok.location === 'TRACK' || tok.location === 'CANTON') {
+      if (tok.isPolice && tok.location === 'TRACK') {
+        pushUnique(buildPoliceAdvanceMove(state, state.currentPlayerIdx, tok, [d], d));
+      } else if (tok.location === 'TRACK' || tok.location === 'CANTON') {
         pushUnique(buildTrackOrCantonAdvanceMove(state, state.currentPlayerIdx, tok, [d], d));
         for (const altM of buildEnterOrAdvanceAltLaneMoves(state, state.currentPlayerIdx, tok, [d], d)) {
           pushUnique(altM);
@@ -697,7 +876,9 @@ export function computeLegalMoves(state: GameState): LegalMoveOption[] {
     const [d1, d2] = rem;
     const sum = d1 + d2;
     for (const tok of player.tokens) {
-      if (tok.location === 'TRACK' || tok.location === 'CANTON') {
+      if (tok.isPolice && tok.location === 'TRACK') {
+        pushUnique(buildPoliceAdvanceMove(state, state.currentPlayerIdx, tok, [d1, d2], sum));
+      } else if (tok.location === 'TRACK' || tok.location === 'CANTON') {
         pushUnique(buildTrackOrCantonAdvanceMove(state, state.currentPlayerIdx, tok, [d1, d2], sum));
         for (const altM of buildEnterOrAdvanceAltLaneMoves(
           state,
@@ -759,6 +940,7 @@ export interface MoveResolution {
   nextState: GameState;
   capturedTokens: Array<{
     tokenId: string;
+    isPolice?: boolean;
     ownerIndex: number;
     seatIndex: 0 | 1 | 2 | 3;
     color: PlayerColor;
@@ -767,6 +949,10 @@ export interface MoveResolution {
   movedToken: {
     tokenId: string;
     partnerTokenId?: string;
+    isPolice?: boolean;
+    returnedToColored3?: boolean;
+    fromTrackIndex?: number | null;
+    stepsCount: number;
     ownerIndex: number;
     seatIndex: 0 | 1 | 2 | 3;
     color: PlayerColor;
@@ -780,13 +966,24 @@ export interface MoveResolution {
 
 function updateTokenPosition(
   token: TokenState,
+  seatIndex: 0 | 1 | 2 | 3,
   toSteps: number,
   toTrackIndex: number | null,
   toAltLane: AltLanePos | null,
   toCantonSlot: number | null
 ) {
   token.stepsWalked = toSteps;
-  if (toSteps === LIBERTAD_STEP) {
+  if (token.isPolice) {
+    token.location = 'TRACK';
+    token.trackIndex = toTrackIndex;
+    token.altLane = null;
+    token.cantonSlot = null;
+  } else if (toSteps < 0) {
+    token.location = 'CELDA';
+    token.trackIndex = null;
+    token.altLane = null;
+    token.cantonSlot = null;
+  } else if (toSteps === LIBERTAD_STEP) {
     token.location = 'LIBERTAD';
     token.trackIndex = null;
     token.altLane = null;
@@ -807,6 +1004,10 @@ function updateTokenPosition(
     token.altLane = null;
     token.cantonSlot = null;
   }
+
+  const synced = getTokenLogicalPosition(token, seatIndex);
+  token.prisonState = synced.prisonState;
+  token.logicalCoordYX = synced.logicalCoordYX;
 }
 
 export function applyMoveOption(state: GameState, move: LegalMoveOption): MoveResolution {
@@ -815,6 +1016,7 @@ export function applyMoveOption(state: GameState, move: LegalMoveOption): MoveRe
     tokens: p.tokens.map((t) => ({
       ...t,
       altLane: t.altLane ? { ...t.altLane } : null,
+      logicalCoordYX: t.logicalCoordYX ? { ...t.logicalCoordYX } : null,
     })),
   }));
   const mover = players[state.currentPlayerIdx];
@@ -823,11 +1025,26 @@ export function applyMoveOption(state: GameState, move: LegalMoveOption): MoveRe
     ? mover.tokens.find((t) => t.id === move.partnerTokenId) || null
     : null;
   const fromSteps = token.stepsWalked;
+  const fromTrackIndex = token.trackIndex;
   const isEscape = move.priorityTier === 'SACAR';
 
-  updateTokenPosition(token, move.toSteps, move.toTrackIndex, move.toAltLane, move.toCantonSlot);
+  updateTokenPosition(
+    token,
+    mover.seatIndex,
+    move.toSteps,
+    move.toTrackIndex,
+    move.toAltLane,
+    move.toCantonSlot
+  );
   if (partner) {
-    updateTokenPosition(partner, move.toSteps, move.toTrackIndex, move.toAltLane, move.toCantonSlot);
+    updateTokenPosition(
+      partner,
+      mover.seatIndex,
+      move.toSteps,
+      move.toTrackIndex,
+      move.toAltLane,
+      move.toCantonSlot
+    );
   }
 
   let logs = state.logs;
@@ -858,7 +1075,7 @@ export function applyMoveOption(state: GameState, move: LegalMoveOption): MoveRe
     );
   }
 
-  // Handle captures on target outer track tile (immune if safe or tower)
+  // Handle captures on target outer track tile (immune if safe or inmate tower)
   const capturedTokens: MoveResolution['capturedTokens'] = [];
 
   if (move.toTrackIndex !== null && !isTrackIndexSafe(move.toTrackIndex)) {
@@ -867,23 +1084,53 @@ export function applyMoveOption(state: GameState, move: LegalMoveOption): MoveRe
       const onTile = other.tokens.filter(
         (ot) => ot.location === 'TRACK' && ot.trackIndex === move.toTrackIndex
       );
-      if (onTile.length >= 2) return; // Rival tower cannot be captured
+      const rivalPrisonersCount = onTile.filter((ot) => !ot.isPolice).length;
+      if (rivalPrisonersCount >= 2) return; // Rival inmate tower cannot be captured
       for (const ot of onTile) {
         capturedTokens.push({
           tokenId: ot.id,
+          isPolice: ot.isPolice,
           ownerIndex: idx,
           seatIndex: other.seatIndex,
           color: other.color,
           fromSteps: ot.stepsWalked,
         });
-        ot.location = 'CELDA';
-        ot.stepsWalked = -1;
-        ot.trackIndex = null;
-        ot.altLane = null;
-        ot.cantonSlot = null;
+        if (ot.isPolice) {
+          // Captured corrupt police return directly to their team's colored '3' tile
+          const victimSeat = SEAT_GEOMETRIES[other.seatIndex];
+          ot.prisonState = 'EN_CIRCUITO';
+          ot.location = 'TRACK';
+          ot.stepsWalked = POLICE_HOME_STEPS;
+          ot.trackIndex = victimSeat.colored3Index;
+          ot.logicalCoordYX = getCoordYXForTrackIndex(victimSeat.colored3Index);
+          ot.altLane = null;
+          ot.cantonSlot = null;
+        } else {
+          ot.prisonState = 'ENCARCELADO';
+          ot.location = 'CELDA';
+          ot.logicalCoordYX = null;
+          ot.stepsWalked = -1;
+          ot.trackIndex = null;
+          ot.altLane = null;
+          ot.cantonSlot = null;
+        }
         mover.captures += 1;
       }
     });
+  }
+
+  let returnedToColored3 = false;
+  if (token.isPolice && capturedTokens.length > 0) {
+    // After processing the arrest on the rival's exact tile, the police returns to its own colored '3' tile
+    const moverSeat = SEAT_GEOMETRIES[mover.seatIndex];
+    token.prisonState = 'EN_CIRCUITO';
+    token.location = 'TRACK';
+    token.stepsWalked = POLICE_HOME_STEPS;
+    token.trackIndex = moverSeat.colored3Index;
+    token.logicalCoordYX = getCoordYXForTrackIndex(moverSeat.colored3Index);
+    token.altLane = null;
+    token.cantonSlot = null;
+    returnedToColored3 = true;
   }
 
   const nextBonusSteps = [...state.pendingBonusSteps];
@@ -897,8 +1144,12 @@ export function applyMoveOption(state: GameState, move: LegalMoveOption): MoveRe
       logs,
       state.turnNumber,
       mover.color,
-      `¡GOLPE! ${mover.name} capturó y gana +10 pasos.`,
-      `CAPTURE! ${mover.name} captured & earned +10 bonus steps!`,
+      returnedToColored3
+        ? `¡ARRESTO! Policía de ${mover.name} capturó, regresa a su casilla 3 y gana +10 pasos.`
+        : `¡GOLPE! ${mover.name} capturó y gana +10 pasos.`,
+      returnedToColored3
+        ? `ARREST! ${mover.name}'s officer captured, returns to tile 3 & earns +10 bonus steps!`
+        : `CAPTURE! ${mover.name} captured & earned +10 bonus steps!`,
       'capture'
     );
   }
@@ -921,8 +1172,8 @@ export function applyMoveOption(state: GameState, move: LegalMoveOption): MoveRe
     if (idx !== -1) nextRemaining.splice(idx, 1);
   }
 
-  // Check if mover won (all 4 tokens in LIBERTAD)
-  const won = mover.tokens.every((t) => t.location === 'LIBERTAD');
+  // Check if mover won (all 4 prisoner tokens in LIBERTAD; optional policeman never counts)
+  const won = mover.tokens.filter((t) => !t.isPolice).every((t) => t.location === 'LIBERTAD');
   if (won) {
     mover.finishedRank = 1;
     logs = addLog(
@@ -935,6 +1186,52 @@ export function applyMoveOption(state: GameState, move: LegalMoveOption): MoveRe
     );
   }
 
+  const signals: EngineSignal[] = [];
+  if (isEscape) {
+    signals.push({
+      type: 'TOKEN_RELEASED',
+      playerColor: mover.color,
+      tokenId: token.id,
+      coordYX: move.toCoordYX,
+    });
+  } else {
+    signals.push({
+      type: 'TOKEN_MOVED',
+      playerColor: mover.color,
+      tokenId: token.id,
+      coordYX: move.toCoordYX,
+    });
+  }
+  for (const cap of capturedTokens) {
+    signals.push({
+      type: 'TOKEN_CAPTURED',
+      attackerColor: mover.color,
+      victimColor: cap.color,
+      victimTokenId: cap.tokenId,
+    });
+  }
+  if (move.willReachLibertad) {
+    signals.push({
+      type: 'TOKEN_LIBERTAD',
+      playerColor: mover.color,
+      tokenId: token.id,
+    });
+  }
+  if (won) {
+    signals.push({
+      type: 'MATCH_WON',
+      winnerColor: mover.color,
+      turnNumber: state.turnNumber,
+    });
+  }
+
+  const nextPhase = won ? 'PARTIDA_TERMINADA' : 'ANIMANDO_MOVIMIENTO';
+  signals.push({
+    type: 'PHASE_CHANGED',
+    phase: nextPhase,
+    activeColor: mover.color,
+  });
+
   const nextState: GameState = {
     ...state,
     players,
@@ -943,9 +1240,10 @@ export function applyMoveOption(state: GameState, move: LegalMoveOption): MoveRe
     lastMovedTokenId: token.id,
     selectedTokenId: null,
     winnerIndex: won ? state.currentPlayerIdx : null,
-    phase: won ? 'GAME_OVER' : 'ANIMATING_MOVE',
+    phase: nextPhase,
     legalMoves: [],
     logs,
+    lastSignals: signals,
   };
 
   return {
@@ -954,6 +1252,10 @@ export function applyMoveOption(state: GameState, move: LegalMoveOption): MoveRe
     movedToken: {
       tokenId: token.id,
       partnerTokenId: partner?.id,
+      isPolice: token.isPolice,
+      returnedToColored3,
+      fromTrackIndex,
+      stepsCount: move.steps,
       ownerIndex: state.currentPlayerIdx,
       seatIndex: mover.seatIndex,
       color: mover.color,
@@ -967,8 +1269,8 @@ export function applyMoveOption(state: GameState, move: LegalMoveOption): MoveRe
 }
 
 export function advanceAfterAnimation(state: GameState): GameState {
-  if (state.phase === 'GAME_OVER' || state.winnerIndex !== null) {
-    return { ...state, phase: 'GAME_OVER' };
+  if (state.phase === 'PARTIDA_TERMINADA' || state.winnerIndex !== null) {
+    return { ...state, phase: 'PARTIDA_TERMINADA' };
   }
 
   const current = state.players[state.currentPlayerIdx];
@@ -980,7 +1282,14 @@ export function advanceAfterAnimation(state: GameState): GameState {
       return {
         ...state,
         legalMoves: bonusMoves,
-        phase: current.isAI ? 'AI_THINKING' : 'SELECT_MOVE',
+        phase: 'SELECCIONANDO_REO',
+        lastSignals: [
+          {
+            type: 'PHASE_CHANGED',
+            phase: 'SELECCIONANDO_REO',
+            activeColor: current.color,
+          },
+        ],
       };
     }
     // Bonus cannot be legally applied (e.g. blocked / overshoots Libertad); clear and continue
@@ -995,7 +1304,14 @@ export function advanceAfterAnimation(state: GameState): GameState {
       return {
         ...state,
         legalMoves: moreMoves,
-        phase: current.isAI ? 'AI_THINKING' : 'SELECT_MOVE',
+        phase: 'SELECCIONANDO_REO',
+        lastSignals: [
+          {
+            type: 'PHASE_CHANGED',
+            phase: 'SELECCIONANDO_REO',
+            activeColor: current.color,
+          },
+        ],
       };
     }
   }
@@ -1009,14 +1325,23 @@ export function advanceAfterAnimation(state: GameState): GameState {
       pendingBonusRoll: false,
       legalMoves: [],
       selectedTokenId: null,
-      phase: current.isAI ? 'AI_THINKING' : 'AWAIT_ROLL',
+      phase: 'ESPERANDO_TIRADA',
+      lastSignals: [
+        {
+          type: 'PHASE_CHANGED',
+          phase: 'ESPERANDO_TIRADA',
+          activeColor: current.color,
+        },
+      ],
     };
   }
 
-  // Advance to next player's turn
+  // Advance strictly along TURN_ORDER = [blue, red, yellow, green]
   const players = state.players;
-  const nextPlayerIdx = (state.currentPlayerIdx + 1) % players.length;
-  const nextTurnNumber = nextPlayerIdx === 0 ? state.turnNumber + 1 : state.turnNumber;
+  const nextPlayerIdx = getNextActivePlayerIdx(players, state.currentPlayerIdx);
+  const nextTurnNumber = shouldIncrementTurnRound(nextPlayerIdx, state.startingPlayerIdx)
+    ? state.turnNumber + 1
+    : state.turnNumber;
   const nextPlayer = players[nextPlayerIdx];
 
   return {
@@ -1031,7 +1356,20 @@ export function advanceAfterAnimation(state: GameState): GameState {
     lastMovedTokenId: null,
     selectedTokenId: null,
     legalMoves: [],
-    phase: nextPlayer.isAI ? 'AI_THINKING' : 'AWAIT_ROLL',
+    phase: 'ESPERANDO_TIRADA',
+    lastSignals: [
+      {
+        type: 'TURN_ADVANCED',
+        fromColor: current.color,
+        toColor: nextPlayer.color,
+        turnNumber: nextTurnNumber,
+      },
+      {
+        type: 'PHASE_CHANGED',
+        phase: 'ESPERANDO_TIRADA',
+        activeColor: nextPlayer.color,
+      },
+    ],
   };
 }
 
@@ -1052,15 +1390,19 @@ export function resolveDiceRoll(state: GameState, dice: [number, number]): {
       tokens: p.tokens.map((t) => ({
         ...t,
         altLane: t.altLane ? { ...t.altLane } : null,
+        logicalCoordYX: t.logicalCoordYX ? { ...t.logicalCoordYX } : null,
       })),
     }));
     const offender = players[state.currentPlayerIdx];
     const target =
-      offender.tokens.find((t) => t.id === state.lastMovedTokenId && t.location === 'TRACK') ||
-      offender.tokens.find((t) => t.location === 'TRACK');
+      offender.tokens.find(
+        (t) => !t.isPolice && t.id === state.lastMovedTokenId && t.location === 'TRACK'
+      ) || offender.tokens.find((t) => !t.isPolice && t.location === 'TRACK');
 
     if (target) {
+      target.prisonState = 'ENCARCELADO';
       target.location = 'CELDA';
+      target.logicalCoordYX = null;
       target.stepsWalked = -1;
       target.trackIndex = null;
       target.altLane = null;
@@ -1076,7 +1418,10 @@ export function resolveDiceRoll(state: GameState, dice: [number, number]): {
       'capture'
     );
 
-    const nextIdx = (state.currentPlayerIdx + 1) % players.length;
+    const nextIdx = getNextActivePlayerIdx(players, state.currentPlayerIdx);
+    const nextTurnNumber = shouldIncrementTurnRound(nextIdx, state.startingPlayerIdx)
+      ? state.turnNumber + 1
+      : state.turnNumber;
     const nextPlayer = players[nextIdx];
     return {
       wasThreeDoublesPenalty: true,
@@ -1090,10 +1435,24 @@ export function resolveDiceRoll(state: GameState, dice: [number, number]): {
         consecutiveDoubles: 0,
         pendingBonusRoll: false,
         currentPlayerIdx: nextIdx,
-        turnNumber: nextIdx === 0 ? state.turnNumber + 1 : state.turnNumber,
-        phase: nextPlayer.isAI ? 'AI_THINKING' : 'AWAIT_ROLL',
+        turnNumber: nextTurnNumber,
+        phase: 'ESPERANDO_TIRADA',
         legalMoves: [],
         logs,
+        lastSignals: [
+          { type: 'DICE_ROLLED', playerColor: offender.color, dice },
+          {
+            type: 'TURN_ADVANCED',
+            fromColor: offender.color,
+            toColor: nextPlayer.color,
+            turnNumber: nextTurnNumber,
+          },
+          {
+            type: 'PHASE_CHANGED',
+            phase: 'ESPERANDO_TIRADA',
+            activeColor: nextPlayer.color,
+          },
+        ],
       },
     };
   }
@@ -1136,7 +1495,11 @@ export function resolveDiceRoll(state: GameState, dice: [number, number]): {
         ...rolledState,
         logs,
         legalMoves: [],
-        phase: 'SELECT_MOVE',
+        phase: 'SELECCIONANDO_REO',
+        lastSignals: [
+          { type: 'DICE_ROLLED', playerColor: current.color, dice },
+          { type: 'PHASE_CHANGED', phase: 'SELECCIONANDO_REO', activeColor: current.color },
+        ],
       },
     };
   }
@@ -1147,7 +1510,11 @@ export function resolveDiceRoll(state: GameState, dice: [number, number]): {
     nextState: {
       ...rolledState,
       legalMoves,
-      phase: current.isAI ? 'AI_THINKING' : 'SELECT_MOVE',
+      phase: 'SELECCIONANDO_REO',
+      lastSignals: [
+        { type: 'DICE_ROLLED', playerColor: current.color, dice },
+        { type: 'PHASE_CHANGED', phase: 'SELECCIONANDO_REO', activeColor: current.color },
+      ],
     },
   };
 }
@@ -1173,15 +1540,21 @@ export function chooseAIMove(state: GameState, difficulty: AIDifficulty): LegalM
     }
     if (m.kind === 'ESCAPE_DOUBLE6_PAIR') score += 35;
     if (m.kind === 'ESCAPE_6_3' || m.kind === 'ESCAPE_DOUBLE6_ADV6') score += 28;
-    if (m.toSteps > MAX_TRACK_STEPS && m.fromSteps <= MAX_TRACK_STEPS) score += 68;
+    if (m.toSteps > MAX_TRACK_STEPS && m.fromSteps <= MAX_TRACK_STEPS && !m.isPoliceMove) {
+      score += 68;
+    }
     if (m.kind === 'ENTER_ALT_LANE') score += 38;
     if (m.kind === 'ADVANCE_TOWER') score += 24;
     if (m.willLandSafeShadow) score += 34;
     score += m.steps * 1.4;
-    score += m.toSteps * 0.35;
+    if (!m.isPoliceMove) {
+      score += m.toSteps * 0.35;
+    }
 
-    // Antihorario threat evaluation (1..6 behind, ignoring safe tiles and towers)
-    if (difficulty !== 'novato' && m.toTrackIndex !== null && !m.willLandSafeShadow) {
+    // Antihorario threat evaluation (1..6 behind, ignoring safe tiles, police captures returning to safe 3, and towers)
+    const finalSafeAfterMove =
+      m.willLandSafeShadow || (Boolean(m.isPoliceMove) && m.willCaptureTokenIds.length > 0);
+    if (difficulty !== 'novato' && m.toTrackIndex !== null && !finalSafeAfterMove) {
       let threat = 0;
       state.players.forEach((other, idx) => {
         if (idx === state.currentPlayerIdx) return;

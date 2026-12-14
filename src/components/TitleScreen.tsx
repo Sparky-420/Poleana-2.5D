@@ -15,11 +15,11 @@ interface TitleScreenProps {
   onStartMatch: (setup: MatchSetup) => void;
 }
 
-const SEAT_COLORS: Array<'blue' | 'green' | 'yellow' | 'red'> = [
+const SEAT_COLORS: Array<'blue' | 'red' | 'yellow' | 'green'> = [
   'blue',
-  'green',
-  'yellow',
   'red',
+  'yellow',
+  'green',
 ];
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
@@ -37,20 +37,29 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   const [difficulty, setDifficulty] = useState<AIDifficulty>(
     stats.preferredDifficulty || 'tactico'
   );
+  const [corruptPoliceEnabled, setCorruptPoliceEnabled] = useState(false);
   const [seats, setSeats] = useState([
     { isAI: false, name: 'Lucía' },
-    { isAI: true, name: 'Diego' },
-    { isAI: true, name: 'Sofía' },
     { isAI: true, name: 'Mateo' },
+    { isAI: true, name: 'Sofía' },
+    { isAI: true, name: 'Diego' },
   ]);
   const [imgFailed, setImgFailed] = useState(false);
 
+  const activeSeatMapping = playerCount === 2 ? [0, 2] : playerCount === 3 ? [0, 1, 2] : [0, 1, 2, 3];
+
   const startCurrent = () => {
+    const activeSeats = seats.slice(0, playerCount).map((seat, idx) => ({
+      ...seat,
+      color: SEAT_COLORS[activeSeatMapping[idx]],
+    }));
+
     onStartMatch({
       mode: 'clasica',
+      corruptPoliceEnabled,
       playerCount,
       difficulty,
-      seats: seats.slice(0, playerCount),
+      seats: activeSeats,
     });
   };
 
@@ -65,8 +74,6 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   });
-
-  const activeSeatMapping = playerCount === 2 ? [0, 2] : playerCount === 3 ? [0, 1, 2] : [0, 1, 2, 3];
 
   const handleSetPlayerCount = (cnt: 2 | 3 | 4) => {
     setPlayerCount(cnt);
@@ -238,6 +245,33 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </div>
             </div>
 
+            {/* Optional Corrupt Police pre-match toggle */}
+            <div className="mt-2.5 flex items-center justify-between gap-3 rounded-lg border border-[#243244] bg-[#0B111A]/85 px-3 py-2">
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-[#F1EDE4]">{s.corruptPoliceToggle}</div>
+                <div className="truncate text-[11px] text-[#9AA3B0]">{s.corruptPoliceDesc}</div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={corruptPoliceEnabled}
+                onClick={() => setCorruptPoliceEnabled((v) => !v)}
+                className={`min-h-[34px] shrink-0 rounded-md border px-3 text-xs font-bold transition-colors cursor-pointer ${
+                  corruptPoliceEnabled
+                    ? 'border-[#F59E0B] bg-[#F59E0B]/20 text-[#FDE68A]'
+                    : 'border-[#2C3A4E] bg-[#141D2B] text-[#9AA3B0] hover:text-[#F1EDE4]'
+                }`}
+              >
+                {corruptPoliceEnabled
+                  ? lang === 'es'
+                    ? 'Activado'
+                    : 'On'
+                  : lang === 'es'
+                    ? 'Desactivado'
+                    : 'Off'}
+              </button>
+            </div>
+
             {/* Player Count & AI Difficulty */}
             <div className="mt-2.5 grid grid-cols-2 gap-2.5">
               <div>
@@ -281,18 +315,18 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </div>
             </div>
 
-            {/* Seat Configurator */}
+            {/* Seat Configurator (CCW Order: Azul -> Rojo -> Amarillo -> Verde) */}
             <div className="mt-2.5 grid grid-cols-2 gap-1.5">
               {seats.slice(0, playerCount).map((seat, idx) => {
                 const seatColor = SEAT_COLORS[activeSeatMapping[idx]];
                 const pal = COLOR_PALETTE[seatColor];
                 return (
                   <div
-                    key={idx}
+                    key={seatColor}
                     className="flex items-center gap-1.5 rounded-lg border border-[#243244] bg-[#0B111A]/80 px-2 py-1"
                   >
                     <span
-                      className="h-3 w-3 shrink-0 rounded-sm"
+                      className="h-3.5 w-3.5 shrink-0 rounded-sm"
                       style={{ backgroundColor: pal.hex }}
                     />
                     <input

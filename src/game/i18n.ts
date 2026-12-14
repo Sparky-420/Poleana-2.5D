@@ -10,6 +10,7 @@ export const COLOR_PALETTE: Record<
     teamEs: string;
     teamEn: string;
     leaderDefault: string;
+    policeName: string;
     squadNames: [string, string, string, string];
   }
 > = {
@@ -21,6 +22,7 @@ export const COLOR_PALETTE: Record<
     teamEs: 'Equipo Azul',
     teamEn: 'Blue Squad',
     leaderDefault: 'Lucía',
+    policeName: 'Comandante',
     squadNames: ['El Doc', 'El Toro', 'El Veloz', 'El Lobo'],
   },
   green: {
@@ -31,6 +33,7 @@ export const COLOR_PALETTE: Record<
     teamEs: 'Equipo Verde',
     teamEn: 'Green Squad',
     leaderDefault: 'Diego',
+    policeName: 'Teniente',
     squadNames: ['El Puma', 'El Flaco', 'El Mudo', 'El Chivo'],
   },
   yellow: {
@@ -41,6 +44,7 @@ export const COLOR_PALETTE: Record<
     teamEs: 'Equipo Amarillo',
     teamEn: 'Yellow Squad',
     leaderDefault: 'Sofía',
+    policeName: 'Sargento',
     squadNames: ['La Sombra', 'La Chispas', 'El Gato', 'El Reloj'],
   },
   red: {
@@ -51,6 +55,7 @@ export const COLOR_PALETTE: Record<
     teamEs: 'Equipo Rojo',
     teamEn: 'Red Squad',
     leaderDefault: 'Mateo',
+    policeName: 'Cabo',
     squadNames: ['El Cuervo', 'El Tigre', 'El Buitre', 'El Fierro'],
   },
 };
@@ -141,6 +146,14 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     coordsBtn: 'Coords (Y,X)',
     coordsShowTitle: 'Mostrar matriz de coordenadas (Y,X)',
     coordsHideTitle: 'Ocultar matriz de coordenadas (Y,X)',
+    validatingMove: 'Validando movimiento...',
+    resolvingCapture: '¡GOLPE! Resolviendo captura (+10)...',
+    finalizingTurn: 'Finalizando turno...',
+    corruptPoliceToggle: 'Policías Corruptos',
+    corruptPoliceDesc: 'Cada equipo inicia con 1 policía jugable en su casilla 3.',
+    corruptPoliceActiveBadge: 'Policías Activos',
+    policeShort: 'Poli',
+    policePatrolLabel: 'Policía',
   },
   en: {
     subtitle: 'THE BLACK PALACE',
@@ -168,7 +181,7 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     chooseMove: 'Select a prisoner',
     pickDestination: 'Pick destination or move',
     noMoves: 'No legal moves',
-    aiThinking: 'Rival planning move...',
+    aiThinking: 'Rival preparing roll...',
     doublesBonus: 'Doubles! Bonus roll',
     doublesWarn: '2 doubles in a row · 3rd locks up',
     escapeLabel: 'Break Out',
@@ -225,6 +238,14 @@ export const STRINGS: Record<Language, Record<string, string>> = {
     coordsBtn: 'Coords (Y,X)',
     coordsShowTitle: 'Show (Y,X) coordinate grid',
     coordsHideTitle: 'Hide (Y,X) coordinate grid',
+    validatingMove: 'Validating move...',
+    resolvingCapture: 'CAPTURE! Resolving +10 bonus...',
+    finalizingTurn: 'Finalizing turn...',
+    corruptPoliceToggle: 'Corrupt Police',
+    corruptPoliceDesc: 'Each squad deploys 1 playable officer on its colored 3 tile.',
+    corruptPoliceActiveBadge: 'Police Active',
+    policeShort: 'Cop',
+    policePatrolLabel: 'Officer',
   },
 };
 

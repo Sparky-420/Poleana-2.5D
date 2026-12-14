@@ -75,6 +75,17 @@ export const RulesModal: React.FC<RulesModalProps> = ({ open, lang, onClose }) =
                 : 'Two friendly tokens on a track or Cantón square form an invincible Tower blocking all movement behind them; they may move together or split. Single tokens may take the inner 1–7 safe bridges at each 14-junction. Three consecutive doubles lock up a token; entering Freedom requires an exact roll.'}
             </p>
           </section>
+
+          <section className="space-y-1.5">
+            <h3 className="font-display text-lg font-bold text-[#F59E0B]">
+              {isEs ? '5. Policías Corruptos (Modalidad Opcional)' : '5. Corrupt Police (Optional Mode)'}
+            </h3>
+            <p>
+              {isEs
+                ? 'Desactivada por defecto. Si la activas antes de iniciar, cada equipo despliega 1 policía especial en su casilla 3 de color. Patrulla el circuito exterior consumiendo dados y, tanto al realizar una captura legal como al ser capturado, regresa directamente a su propia casilla 3 (no cuenta para la meta de los 4 prisioneros).'
+                : 'Disabled by default. When enabled before match start, each squad deploys 1 special officer on its colored 3 tile. It patrols the outer circuit using rolled dice, and both after making a legal capture and when captured returns directly to its own colored 3 tile (it does not count toward the 4-inmate victory).'}
+            </p>
+          </section>
         </div>
 
         <div className="border-t border-[#2C3440] px-5 py-3">

@@ -19,6 +19,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   INTERFACE_H,
   INTERFACE_W,
+  POLICE_HOME_STEPS,
   geometricToLogical,
   getTokenWorldPoint,
   screenToGeometric,
@@ -28,14 +29,24 @@ import { COLOR_PALETTE, STRINGS } from '../game/i18n';
 import {
   advanceAfterAnimation,
   applyMoveOption,
+  beginDiceRoll,
   chooseAIMove,
   createInitialGameState,
+  enterCaptureResolution,
+  enterFinalizingTurn,
   getModeLabel,
   resolveDiceRoll,
   rollTwoDice,
+  validateMoveSelection,
 } from '../game/rulesEngine';
 import { soundEngine } from '../game/soundEngine';
-import type { GameState, Language, LegalMoveOption, MatchSetup, TokenState } from '../game/types';
+import type {
+  GameState,
+  Language,
+  LegalMoveOption,
+  MatchSetup,
+  TokenState,
+} from '../game/types';
 import { WoodenDiceBox } from './WoodenDiceBox';
 
 interface GameBoardViewProps {
@@ -54,23 +65,21 @@ interface GameBoardViewProps {
   }) => void;
 }
 
-const INTERFACE_BG_URL = '/assets/aistudio/1797109034803_c4100bc9.jpg';
+const INTERFACE_BG_URL = '/assets/lecumberri-board-clean.jpg';
 
-// Crops the full architectural Lecumberri compound (surrounding prison cellblocks, 4 corner watchtowers,
-// perimeter walls, sodium gates, 16x16 board, 4 celdas, 4 cantóns & central watchtower) out of the 1344x756 artwork
-// while cleanly leaving the old baked-in side/bottom mockup boxes outside the frame.
+// Tight compound crop maximizing Lecumberri courtyard surface without clipping corner towers/jails
 const SCENE_CROP = {
-  x: 246,
-  y: 60,
-  w: 842,
-  h: 638,
+  x: 266,
+  y: 74,
+  w: 812,
+  h: 602,
 };
 
 const SquadPrefix: Record<string, string> = {
   blue: 'A',
-  green: 'V',
-  yellow: 'M',
   red: 'R',
+  yellow: 'M',
+  green: 'V',
 };
 
 export const GameBoardView: React.FC<GameBoardViewProps> = ({
@@ -223,7 +232,7 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
 
   useEffect(() => {
     if (
-      gameState.phase === 'GAME_OVER' &&
+      gameState.phase === 'PARTIDA_TERMINADA' &&
       gameState.winnerIndex !== null &&
       !victoryRecordedRef.current
     ) {
@@ -245,9 +254,9 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
     (move: LegalMoveOption) => {
       const state = gameStateRef.current;
       const renderer = rendererRef.current!;
-      if (state.phase !== 'SELECT_MOVE' && state.phase !== 'AI_THINKING') return;
+      if (state.phase !== 'SELECCIONANDO_REO') return;
 
-      const ownerTokens = state.players[resolutionOwnerIdx(state)].tokens;
+      const ownerTokens = state.players[state.currentPlayerIdx].tokens;
       const movedToken = ownerTokens.find((t) => t.id === move.tokenId);
       const partnerToken = move.partnerTokenId
         ? ownerTokens.find((t) => t.id === move.partnerTokenId)
@@ -255,7 +264,12 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
       const movedTokenNumber = movedToken?.tokenNumber ?? 0;
       const fromAltLane = movedToken?.altLane ?? null;
 
-      const resolution = applyMoveOption(state, move);
+      // Explicit validation phase before animation
+      const validated = validateMoveSelection(state, move);
+      if (validated.phase !== 'VALIDANDO_MOVIMIENTO') return;
+      setGameState(validated);
+
+      const resolution = applyMoveOption(validated, move);
       setGameState(resolution.nextState);
       setIsAnimatingMove(true);
 
@@ -268,6 +282,9 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
       renderer.startTokenHop({
         tokenId: resolution.movedToken.tokenId,
         partnerTokenId: resolution.movedToken.partnerTokenId,
+        isPolice: resolution.movedToken.isPolice,
+        fromTrackIndex: resolution.movedToken.fromTrackIndex,
+        stepsCount: resolution.movedToken.stepsCount,
         seatIndex: resolution.movedToken.seatIndex,
         tokenNumber: movedTokenNumber,
         partnerTokenNumber: partnerToken?.tokenNumber,
@@ -285,7 +302,8 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
             movedTokenNumber,
             resolution.movedToken.toSteps,
             0,
-            resolution.movedToken.toAltLane
+            resolution.movedToken.toAltLane,
+            Boolean(resolution.movedToken.isPolice)
           );
 
           if (resolution.capturedTokens.length > 0) {
@@ -297,9 +315,10 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
             const endPt = getTokenWorldPoint(
               firstVictim.seatIndex,
               victimToken?.tokenNumber ?? 0,
-              -1,
+              firstVictim.isPolice ? POLICE_HOME_STEPS : -1,
               0,
-              null
+              null,
+              Boolean(firstVictim.isPolice)
             );
             renderer.triggerCaptureFeedback(
               destPt.x,
@@ -308,6 +327,7 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
               COLOR_PALETTE[resolution.movedToken.color].hex,
               {
                 tokenId: firstVictim.tokenId,
+                isPolice: firstVictim.isPolice,
                 color: firstVictim.color,
                 startX: destPt.x,
                 startY: destPt.y,
@@ -315,28 +335,65 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
                 endY: endPt.y,
               }
             );
-          } else if (resolution.movedToken.reachedLibertad) {
+            if (resolution.movedToken.isPolice && resolution.movedToken.returnedToColored3) {
+              const policeHomePt = getTokenWorldPoint(
+                resolution.movedToken.seatIndex,
+                movedTokenNumber,
+                POLICE_HOME_STEPS,
+                0,
+                null,
+                true
+              );
+              renderer.triggerPoliceReturn({
+                tokenId: resolution.movedToken.tokenId,
+                color: resolution.movedToken.color,
+                startX: destPt.x,
+                startY: destPt.y,
+                endX: policeHomePt.x,
+                endY: policeHomePt.y,
+              });
+            }
+            setGameState((curr) => enterCaptureResolution(curr));
+            scheduleTimeout(() => {
+              setGameState((curr) => advanceAfterAnimation(curr));
+            }, 460);
+            return;
+          }
+
+          if (resolution.movedToken.reachedLibertad) {
             soundEngine.playCantonSafe();
             renderer.triggerCallout(destPt.x, destPt.y, s.libertadBadge, '#22C55E');
+          }
+
+          if (
+            resolution.nextState.phase !== 'PARTIDA_TERMINADA' &&
+            resolution.nextState.remainingDice.length === 0 &&
+            !resolution.nextState.pendingBonusRoll
+          ) {
+            setGameState((curr) => enterFinalizingTurn(curr));
+            scheduleTimeout(() => {
+              setGameState((curr) => advanceAfterAnimation(curr));
+            }, 160);
+            return;
           }
 
           setGameState((curr) => advanceAfterAnimation(curr));
         },
       });
     },
-    [isEs, s.captureBadge, s.libertadBadge]
+    [s.captureBadge, s.libertadBadge, scheduleTimeout]
   );
 
   const handleRollDice = useCallback(() => {
     const state = gameStateRef.current;
     const renderer = rendererRef.current!;
     if (pausedRef.current) return;
-    if (state.phase !== 'AWAIT_ROLL' && state.phase !== 'AI_THINKING') return;
+    if (state.phase !== 'ESPERANDO_TIRADA') return;
     if (renderer.isAnimating()) return;
 
     const rolled = rollTwoDice();
     soundEngine.playDiceRoll();
-    setGameState((curr) => ({ ...curr, phase: 'ROLLING_DICE' }));
+    setGameState((curr) => beginDiceRoll(curr));
 
     scheduleTimeout(() => {
       const outcome = resolveDiceRoll(gameStateRef.current, rolled);
@@ -350,40 +407,52 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
 
       if (!outcome.wasThreeDoublesPenalty && outcome.nextState.legalMoves.length === 0) {
         scheduleTimeout(() => {
-          setGameState((curr) => advanceAfterAnimation(curr));
-        }, 850);
+          setGameState((curr) => enterFinalizingTurn(curr));
+          scheduleTimeout(() => {
+            setGameState((curr) => advanceAfterAnimation(curr));
+          }, 180);
+        }, 650);
       }
     }, 520);
   }, [isEs, scheduleTimeout]);
 
   const handlePassTurn = useCallback(() => {
     const state = gameStateRef.current;
-    if (pausedRef.current || state.phase !== 'SELECT_MOVE') return;
+    if (pausedRef.current || state.phase !== 'SELECCIONANDO_REO') return;
     if (state.legalMoves.length > 0) return;
-    setGameState((curr) => advanceAfterAnimation(curr));
-  }, []);
+    setGameState((curr) => enterFinalizingTurn(curr));
+    scheduleTimeout(() => {
+      setGameState((curr) => advanceAfterAnimation(curr));
+    }, 140);
+  }, [scheduleTimeout]);
 
-  // AI Turn Driver
+  // Unified AI Turn Driver operating on exact same GameFlowState & legal moves as human
   useEffect(() => {
-    if (paused || gameState.phase !== 'AI_THINKING') return;
+    if (paused) return;
+    if (gameState.phase !== 'ESPERANDO_TIRADA' && gameState.phase !== 'SELECCIONANDO_REO') return;
     const current = gameState.players[gameState.currentPlayerIdx];
     if (!current || !current.isAI) return;
 
     const id = scheduleTimeout(() => {
       const latest = gameStateRef.current;
-      if (latest.phase !== 'AI_THINKING' || pausedRef.current) return;
+      if (pausedRef.current) return;
+      const active = latest.players[latest.currentPlayerIdx];
+      if (!active || !active.isAI) return;
 
-      if (latest.remainingDice.length === 0) {
+      if (latest.phase === 'ESPERANDO_TIRADA') {
         handleRollDice();
-      } else {
+      } else if (latest.phase === 'SELECCIONANDO_REO') {
         const move = chooseAIMove(latest, latest.difficulty);
         if (move) {
           executeMove(move);
         } else {
-          setGameState((curr) => advanceAfterAnimation(curr));
+          setGameState((curr) => enterFinalizingTurn(curr));
+          scheduleTimeout(() => {
+            setGameState((curr) => advanceAfterAnimation(curr));
+          }, 160);
         }
       }
-    }, 560);
+    }, 520);
 
     return () => window.clearTimeout(id);
   }, [
@@ -400,7 +469,7 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (gameStateRef.current.phase !== 'GAME_OVER') {
+        if (gameStateRef.current.phase !== 'PARTIDA_TERMINADA') {
           setPaused((p) => !p);
         }
         return;
@@ -410,10 +479,10 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
       const active = st.players[st.currentPlayerIdx];
       if (!active || active.isAI) return;
 
-      if (e.key === ' ' && st.phase === 'AWAIT_ROLL') {
+      if (e.key === ' ' && st.phase === 'ESPERANDO_TIRADA') {
         e.preventDefault();
         handleRollDice();
-      } else if (st.phase === 'SELECT_MOVE') {
+      } else if (st.phase === 'SELECCIONANDO_REO') {
         const idx = Number(e.key) - 1;
         if (idx >= 0 && idx < st.legalMoves.length) {
           executeMove(st.legalMoves[idx]);
@@ -486,9 +555,9 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
   const currentPlayer = gameState.players[gameState.currentPlayerIdx];
   const currentPalette = COLOR_PALETTE[currentPlayer.color];
   const isHumanTurn = !currentPlayer.isAI;
-  const canRoll = isHumanTurn && gameState.phase === 'AWAIT_ROLL' && !isAnimatingMove;
-  const isRolling = gameState.phase === 'ROLLING_DICE';
-  const isSelecting = isHumanTurn && gameState.phase === 'SELECT_MOVE' && !isAnimatingMove;
+  const canRoll = isHumanTurn && gameState.phase === 'ESPERANDO_TIRADA' && !isAnimatingMove;
+  const isRolling = gameState.phase === 'MOSTRANDO_DADOS';
+  const isSelecting = isHumanTurn && gameState.phase === 'SELECCIONANDO_REO' && !isAnimatingMove;
 
   const handleSelectSquadPrisoner = (tok: TokenState) => {
     if (!isSelecting) return;
@@ -519,25 +588,35 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
 
   const primaryActionMove = displayedMoves[0] || null;
 
-  const statusText = isAnimatingMove
-    ? s.animatingLabel
-    : gameState.consecutiveDoubles > 0
-      ? gameState.consecutiveDoubles === 2
-        ? s.doublesWarn
-        : s.doublesBonus
-      : gameState.phase === 'ROLLING_DICE'
-        ? s.rolling
-        : gameState.phase === 'AI_THINKING'
-          ? s.aiThinking
-          : gameState.phase === 'SELECT_MOVE' && gameState.legalMoves.length === 0
-            ? s.noMoves
-            : gameState.phase === 'SELECT_MOVE'
-              ? gameState.selectedTokenId
-                ? s.pickDestination
-                : s.chooseMove
-              : s.rollPrompt;
+  const getStatusText = (): string => {
+    switch (gameState.phase) {
+      case 'ESPERANDO_TIRADA':
+        if (currentPlayer.isAI) return s.aiThinking;
+        if (gameState.consecutiveDoubles === 2) return s.doublesWarn;
+        if (gameState.consecutiveDoubles > 0) return s.doublesBonus;
+        return s.rollPrompt;
+      case 'MOSTRANDO_DADOS':
+        return s.rolling;
+      case 'SELECCIONANDO_REO':
+        if (currentPlayer.isAI) return s.aiThinking;
+        if (gameState.legalMoves.length === 0) return s.noMoves;
+        return gameState.selectedTokenId ? s.pickDestination : s.chooseMove;
+      case 'VALIDANDO_MOVIMIENTO':
+        return s.validatingMove;
+      case 'ANIMANDO_MOVIMIENTO':
+        return s.animatingLabel;
+      case 'RESOLVIENDO_CAPTURA':
+        return s.resolvingCapture;
+      case 'FINALIZANDO_TURNO':
+        return s.finalizingTurn;
+      case 'PARTIDA_TERMINADA':
+        return s.victoryTitle;
+    }
+  };
+  const statusText = getStatusText();
 
   const tokenRoleLabel = (tok: TokenState) => {
+    if (tok.isPolice) return s.policeShort;
     if (tok.location === 'CELDA') return s.cellShort;
     if (tok.location === 'ALT_LANE') return s.altSafeShort;
     if (tok.location === 'TRACK') return s.trackShort;
@@ -551,7 +630,7 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
       ? currentPlayer.tokens.find((t) => t.id === m.partnerTokenId)
       : undefined;
     const prefix = SquadPrefix[currentPlayer.color] || 'P';
-    const shortId = `${prefix}${(tok?.tokenNumber ?? 0) + 1}`;
+    const shortId = tok?.isPolice ? `${prefix}★` : `${prefix}${(tok?.tokenNumber ?? 0) + 1}`;
     const pairId = partner
       ? `${shortId}+${prefix}${(partner.tokenNumber ?? 0) + 1}`
       : shortId;
@@ -571,6 +650,8 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
       action = `${shortId} · ${s.safeRouteLabel} +${m.steps}`;
     } else if (m.kind === 'CAPTURE_BONUS_10') {
       action = `${shortId} · ${s.bonus10Label}`;
+    } else if (m.isPoliceMove) {
+      action = `${shortId} · ${s.policePatrolLabel} +${m.steps}`;
     } else {
       action = `${shortId} · +${m.steps}`;
     }
@@ -596,13 +677,13 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_50%,rgba(11,17,26,0.38)_0%,rgba(7,11,17,0.92)_85%)]" />
       </div>
 
-      {/* PORTRAIT FALLBACK (Clear Orientation Prompt + Functional Vertical Layout) */}
+      {/* PORTRAIT FALLBACK (Clear Orientation Prompt + Non-Overlapping Vertical Layout) */}
       {!isLandscape && (
         <div className="relative z-10 flex h-full w-full flex-col">
           {/* Prominent Landscape Rotation Guidance */}
-          <div className="flex shrink-0 items-center justify-between gap-2.5 border-b border-[#38BDF8]/40 bg-[#0F2236] px-3 py-2 safe-top">
+          <div className="flex shrink-0 items-center justify-between gap-2.5 border-b border-[#38BDF8]/40 bg-[#0F2236] px-3 py-1.5 safe-top">
             <div className="flex min-w-0 items-center gap-2.5">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#38BDF8]/20 text-[#38BDF8]">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#38BDF8]/20 text-[#38BDF8]">
                 <RotateCw className="w-4 h-4" />
               </div>
               <div className="min-w-0">
@@ -630,7 +711,7 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
               </div>
               <div className="min-w-0">
                 <div className="truncate text-xs font-bold text-[#F1EDE4]">
-                  {s.turnOf} {currentPlayer.name}
+                  {`${s.turnOf} ${currentPlayer.name}`}
                 </div>
                 <div className="font-mono-tabular text-[10px] text-[#9AA3B0]">
                   {isEs ? currentPalette.teamEs : currentPalette.teamEn} · R{gameState.turnNumber}
@@ -695,7 +776,7 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
             {gameState.players.map((p, idx) => {
               const pal = COLOR_PALETTE[p.color];
               const isActive = idx === gameState.currentPlayerIdx;
-              const freeCount = p.tokens.filter((t) => t.location === 'LIBERTAD').length;
+              const freeCount = p.tokens.filter((t) => !t.isPolice && t.location === 'LIBERTAD').length;
               return (
                 <div
                   key={p.id}
@@ -712,6 +793,11 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
                 </div>
               );
             })}
+          </div>
+
+          {/* Dedicated Status Strip Above Board (zero overlap with board tiles) */}
+          <div className="shrink-0 border-b border-[#1E2A3A] bg-[#0C1420] px-3 py-1 text-center">
+            <span className="text-xs font-bold text-[#E0F2FE]">{statusText}</span>
           </div>
 
           {/* Portrait Cropped Courtyard Stage */}
@@ -742,12 +828,6 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
                 className="touch-board absolute inset-0 h-full w-full cursor-pointer"
               />
             </div>
-
-            <div className="pointer-events-none absolute inset-x-0 top-2 flex justify-center px-3">
-              <div className="rounded-lg border border-[#38BDF8]/55 bg-[#121D2D]/90 px-3 py-1 text-xs font-bold text-[#E0F2FE] shadow-lg">
-                {statusText}
-              </div>
-            </div>
           </div>
 
           {/* Portrait Bottom Thumb Console */}
@@ -765,6 +845,8 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
                         disabled={!canMove}
                         onClick={() => handleSelectSquadPrisoner(tok)}
                         className={`min-h-[44px] rounded-lg border px-1 py-1 text-center transition-colors ${
+                          tok.isPolice ? 'col-span-4' : ''
+                        } ${
                           isSel
                             ? 'border-[#38BDF8] bg-[#1E3A5F] text-[#F1EDE4] cursor-pointer'
                             : canMove
@@ -772,7 +854,9 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
                               : 'border-[#243244] bg-[#0B111A] text-[#64748B] cursor-default'
                         }`}
                       >
-                        <div className="truncate text-[10px] font-bold">{tok.codeName}</div>
+                        <div className="truncate text-[10px] font-bold">
+                          {tok.isPolice ? `★ ${tok.codeName}` : tok.codeName}
+                        </div>
                         <div className="text-[9px] opacity-80">{tokenRoleLabel(tok)}</div>
                       </button>
                     );
@@ -825,8 +909,8 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
       {/* LANDSCAPE 3-COLUMN HORIZONTAL COMPOSITION (~14% Left HUD | ~70% Lecumberri Stage | ~16-18% Right HUD) */}
       {isLandscape && (
         <div className="relative z-10 flex h-full w-full flex-row items-stretch gap-2 px-2 py-1.5 sm:gap-2.5 sm:px-3 sm:py-2 safe-x overflow-hidden">
-          {/* ZONA IZQUIERDA (~13–15%): Turno Activo + Escuadrones en panel lateral compacto */}
-          <aside className="flex w-[14%] min-w-[112px] sm:min-w-[124px] max-w-[224px] shrink-0 flex-col gap-1.5 min-h-0">
+          {/* ZONA IZQUIERDA (~13–15%): Turno Activo + Escuadrones */}
+          <aside className="flex w-[14%] min-w-[116px] sm:min-w-[128px] max-w-[228px] shrink-0 flex-col gap-1.5 min-h-0">
             {/* Active Turn & Match Info Card */}
             <div className="shrink-0 rounded-xl border border-[#28384E] bg-[#0D1522]/94 p-2 shadow-xl">
               <div className="flex items-center justify-between gap-1 text-[10px] font-bold tracking-wider text-[#9AA3B0]">
@@ -868,7 +952,7 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
               </div>
             </div>
 
-            {/* 4 Squads Stacked Vertically (no bottom row consuming height) */}
+            {/* 4 Squads Stacked Vertically */}
             <div className="flex flex-1 min-h-0 flex-col rounded-xl border border-[#243244] bg-[#0D1522]/92 p-1.5 shadow-xl">
               <div className="px-1 pb-1 text-[10px] font-bold uppercase tracking-wider text-[#9AA3B0]">
                 {s.squadsTitle}
@@ -878,18 +962,20 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
                 {gameState.players.map((p, idx) => {
                   const pal = COLOR_PALETTE[p.color];
                   const isActive = idx === gameState.currentPlayerIdx;
-                  const cellCount = p.tokens.filter((t) => t.location === 'CELDA').length;
+                  const cellCount = p.tokens.filter((t) => !t.isPolice && t.location === 'CELDA').length;
                   const trackCount = p.tokens.filter(
-                    (t) => t.location === 'TRACK' || t.location === 'ALT_LANE'
+                    (t) => !t.isPolice && (t.location === 'TRACK' || t.location === 'ALT_LANE')
                   ).length;
-                  const cantonCount = p.tokens.filter((t) => t.location === 'CANTON').length;
-                  const freeCount = p.tokens.filter((t) => t.location === 'LIBERTAD').length;
+                  const cantonCount = p.tokens.filter((t) => !t.isPolice && t.location === 'CANTON').length;
+                  const freeCount = p.tokens.filter((t) => !t.isPolice && t.location === 'LIBERTAD').length;
 
                   return (
                     <div
                       key={p.id}
                       className={`flex flex-1 min-h-[46px] flex-col justify-center rounded-lg border px-2 py-1 transition-colors ${
-                        isActive ? 'bg-[#152336]/95 shadow-md' : 'border-[#1E2A3B] bg-[#0A1019]/85 opacity-85'
+                        isActive
+                          ? 'bg-[#152336]/95 shadow-md'
+                          : 'border-[#1E2A3B] bg-[#0A1019]/85 opacity-85'
                       }`}
                       style={
                         isActive
@@ -929,7 +1015,10 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
                         <div className="rounded bg-[#070B11]/75 py-0.5 text-[#FBBF24]" title={s.inCanton}>
                           {cantonCount}
                         </div>
-                        <div className="rounded bg-[#070B11]/75 py-0.5 font-bold text-[#22C55E]" title={s.inFreedom}>
+                        <div
+                          className="rounded bg-[#070B11]/75 py-0.5 font-bold text-[#22C55E]"
+                          title={s.inFreedom}
+                        >
                           {freeCount}
                         </div>
                       </div>
@@ -961,7 +1050,7 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
             </div>
           </aside>
 
-          {/* ZONA CENTRAL (~68–73%): Maqueta Arquitectónica Cinematográfica 2.5D de Lecumberri */}
+          {/* ZONA CENTRAL (~68–73%): Maqueta Arquitectónica 2.5D de Lecumberri (cero controles tapando casillas) */}
           <main
             ref={centerStageRef}
             className="relative flex flex-1 min-w-0 h-full items-center justify-center overflow-hidden"
@@ -1008,93 +1097,22 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
                     className="touch-board absolute inset-0 h-full w-full cursor-pointer"
                   />
 
-                  {/* Live Turn/Action Status Banner aligned over the upper courtyard slot (520, 78, 304, 50) */}
+                  {/* Live Turn/Action Status Banner aligned strictly in the top architectural gate margin (well above y=227 board tiles) */}
                   <div
                     className="pointer-events-none absolute flex items-center justify-center rounded-xl border border-[#38BDF8]/70 bg-[#122338]/95 px-4 shadow-lg"
-                    style={{ left: 520, top: 78, width: 304, height: 50 }}
+                    style={{ left: 520, top: 82, width: 304, height: 46 }}
                   >
-                    <span className="truncate text-[16px] font-bold tracking-wide text-[#F1EDE4]">
+                    <span className="truncate text-[15px] font-bold tracking-wide text-[#F1EDE4]">
                       {statusText}
                     </span>
                   </div>
                 </div>
               </div>
             </div>
-
-            {/* Contextual Action Strip: Appears ONLY when human needs to choose a prisoner or legal move */}
-            {isSelecting && (
-              <div className="absolute bottom-1.5 inset-x-2 z-20 flex flex-wrap items-center justify-center gap-1.5 rounded-xl border border-[#38BDF8]/55 bg-[#0D1624]/95 px-2.5 py-1.5 shadow-2xl backdrop-blur-sm">
-                <div className="flex items-center gap-1 overflow-x-auto slim-scroll">
-                  {currentPlayer.tokens.map((tok, idx) => {
-                    const canMove = movableTokenIds.has(tok.id);
-                    const isSel = gameState.selectedTokenId === tok.id;
-                    const prefix = SquadPrefix[currentPlayer.color] || 'P';
-                    return (
-                      <button
-                        key={tok.id}
-                        type="button"
-                        disabled={!canMove}
-                        onClick={() => handleSelectSquadPrisoner(tok)}
-                        className={`min-h-[38px] sm:min-h-[42px] flex items-center gap-1.5 rounded-lg border px-2 py-1 text-left transition-colors shrink-0 ${
-                          isSel
-                            ? 'border-[#38BDF8] bg-[#1E3A5F] text-[#F1EDE4] cursor-pointer'
-                            : canMove
-                              ? 'border-[#38BDF8]/55 bg-[#162336] text-[#F1EDE4] hover:border-[#38BDF8] cursor-pointer'
-                              : 'border-[#1E2A3B] bg-[#0A1019]/80 text-[#64748B] cursor-default'
-                        }`}
-                      >
-                        <span
-                          className="font-mono-tabular text-[11px] font-extrabold"
-                          style={{ color: canMove ? currentPalette.hex : '#64748B' }}
-                        >
-                          {prefix}
-                          {idx + 1}
-                        </span>
-                        <span className="text-[11px] font-bold whitespace-nowrap">
-                          {tok.codeName}
-                        </span>
-                        {tok.location === 'LIBERTAD' && (
-                          <Check className="w-3 h-3 text-[#22C55E] shrink-0" />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="flex items-center gap-1.5 overflow-x-auto slim-scroll">
-                  {displayedMoves.map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => executeMove(m)}
-                      className={`min-h-[38px] sm:min-h-[42px] shrink-0 rounded-lg border px-2.5 py-1 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                        m.willCaptureTokenIds.length > 0
-                          ? 'border-[#EF4444] bg-[#EF4444]/22 text-[#FCA5A5] hover:bg-[#EF4444]/35'
-                          : m.willReachLibertad
-                            ? 'border-[#22C55E] bg-[#22C55E]/22 text-[#86EFAC] hover:bg-[#22C55E]/35'
-                            : 'border-[#38BDF8]/70 bg-[#1B3352] text-[#E0F2FE] hover:bg-[#23436B]'
-                      }`}
-                    >
-                      {formatMoveLabel(m)}
-                    </button>
-                  ))}
-                  {gameState.legalMoves.length === 0 && (
-                    <button
-                      type="button"
-                      onClick={handlePassTurn}
-                      className="min-h-[38px] sm:min-h-[42px] shrink-0 inline-flex items-center gap-1 rounded-lg border border-[#3B4E64] bg-[#16202F] px-2.5 py-1 text-xs font-semibold text-[#CBD5E1] hover:border-[#38BDF8] cursor-pointer whitespace-nowrap"
-                    >
-                      <XCircle className="w-3.5 h-3.5" />
-                      <span>{s.endTurn}</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
           </main>
 
-          {/* ZONA DERECHA (~15–18%): Utilidades + Dados 3D independientes + FUGA + Bitácora */}
-          <aside className="flex w-[16.5%] min-w-[128px] sm:min-w-[144px] max-w-[254px] shrink-0 flex-col gap-1.5 min-h-0">
+          {/* ZONA DERECHA (~17–19%): Utilidades + Dados 3D + FUGA + Selector de Reos/Jugadas + Bitácora */}
+          <aside className="flex w-[18%] min-w-[156px] sm:min-w-[172px] max-w-[276px] shrink-0 flex-col gap-1.5 min-h-0">
             {/* Top utility actions */}
             <div className="flex shrink-0 items-center justify-between gap-1.5 rounded-xl border border-[#243244] bg-[#0D1522]/94 p-1.5 shadow-lg">
               <button
@@ -1143,7 +1161,7 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
               </button>
             </div>
 
-            {/* 3D Wooden Dice Tray (separated cleanly from turn indicator) */}
+            {/* 3D Wooden Dice Tray */}
             <WoodenDiceBox
               dice={gameState.dice}
               remainingDice={gameState.remainingDice}
@@ -1154,7 +1172,7 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
               onRoll={handleRollDice}
             />
 
-            {/* Primary Roll / Action Controls */}
+            {/* Primary Roll / Action Controls (Strictly mutually exclusive by GameFlowState) */}
             <div className="flex shrink-0 flex-col gap-1.5 rounded-xl border border-[#243244] bg-[#0D1522]/94 p-2 shadow-lg">
               <button
                 type="button"
@@ -1163,7 +1181,7 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
                   if (canRoll) handleRollDice();
                   else if (isSelecting && primaryActionMove) executeMove(primaryActionMove);
                 }}
-                className={`min-h-[44px] sm:min-h-[50px] w-full inline-flex items-center justify-center gap-2 rounded-xl border-2 px-3 font-display text-lg font-extrabold tracking-wider shadow-lg transition-all ${
+                className={`min-h-[42px] sm:min-h-[48px] w-full inline-flex items-center justify-center gap-2 rounded-xl border-2 px-3 font-display text-base sm:text-lg font-extrabold tracking-wider shadow-lg transition-all ${
                   canRoll
                     ? 'border-[#BAE6FD] bg-gradient-to-b from-[#38BDF8] to-[#0284C7] text-[#08121E] hover:brightness-110 active:scale-[0.98] cursor-pointer'
                     : isSelecting && primaryActionMove
@@ -1171,7 +1189,7 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
                       : 'border-[#2C3A4E] bg-[#141D2B] text-[#64748B] cursor-default'
                 }`}
               >
-                <Footprints className="w-5 h-5 shrink-0" />
+                <Footprints className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
                 <span className="truncate">
                   {canRoll
                     ? `${s.rollDice} · ${s.rollCta}`
@@ -1179,23 +1197,19 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
                       ? isEs
                         ? 'MOVER'
                         : 'MOVE'
-                      : isAnimatingMove
-                        ? s.animatingLabel
-                        : statusText}
+                      : statusText}
                 </span>
               </button>
 
               <div className="flex items-center justify-between gap-1 px-0.5 text-[10px]">
                 <span className="truncate text-[#9AA3B0]">
-                  {isAnimatingMove
-                    ? s.animatingLabel
-                    : isSelecting
-                      ? `${gameState.legalMoves.length} ${
-                          gameState.legalMoves.length === 1 ? s.oneActionAvail : s.actionsAvail
-                        }`
-                      : canRoll
-                        ? s.readyToRoll
-                        : statusText}
+                  {isSelecting
+                    ? `${gameState.legalMoves.length} ${
+                        gameState.legalMoves.length === 1 ? s.oneActionAvail : s.actionsAvail
+                      }`
+                    : canRoll
+                      ? s.readyToRoll
+                      : statusText}
                 </span>
                 {gameState.remainingDice.length > 0 && (
                   <span className="font-mono-tabular font-bold text-[#38BDF8] shrink-0">
@@ -1203,9 +1217,87 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
                   </span>
                 )}
               </div>
+
+              {/* In-panel Prisoner & Move Selector (never overlaps board tiles) */}
+              {isSelecting && (
+                <div className="mt-0.5 space-y-1.5 border-t border-[#1D293B] pt-1.5">
+                  <div className="grid grid-cols-2 gap-1">
+                    {currentPlayer.tokens.map((tok, idx) => {
+                      const canMove = movableTokenIds.has(tok.id);
+                      const isSel = gameState.selectedTokenId === tok.id;
+                      const prefix = SquadPrefix[currentPlayer.color] || 'P';
+                      return (
+                        <button
+                          key={tok.id}
+                          type="button"
+                          disabled={!canMove}
+                          onClick={() => handleSelectSquadPrisoner(tok)}
+                          className={`min-h-[34px] flex items-center justify-between gap-1 rounded-lg border px-1.5 py-1 text-left transition-colors ${
+                            tok.isPolice ? 'col-span-2' : ''
+                          } ${
+                            isSel
+                              ? 'border-[#38BDF8] bg-[#1E3A5F] text-[#F1EDE4] cursor-pointer'
+                              : canMove
+                                ? 'border-[#38BDF8]/55 bg-[#162336] text-[#F1EDE4] hover:border-[#38BDF8] cursor-pointer'
+                                : 'border-[#1E2A3B] bg-[#0A1019]/80 text-[#64748B] cursor-default'
+                          }`}
+                        >
+                          <span className="truncate text-[10px] font-bold">
+                            <span
+                              className="font-mono-tabular mr-1"
+                              style={{
+                                color: canMove
+                                  ? tok.isPolice
+                                    ? '#F59E0B'
+                                    : currentPalette.hex
+                                  : '#64748B',
+                              }}
+                            >
+                              {tok.isPolice ? `${prefix}★` : `${prefix}${idx + 1}`}
+                            </span>
+                            {tok.codeName}
+                          </span>
+                          {tok.location === 'LIBERTAD' && (
+                            <Check className="w-3 h-3 text-[#22C55E] shrink-0" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="max-h-[112px] space-y-1 overflow-y-auto slim-scroll pr-0.5">
+                    {displayedMoves.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => executeMove(m)}
+                        className={`min-h-[34px] w-full truncate rounded-lg border px-2 py-1 text-left text-[11px] font-bold transition-colors cursor-pointer ${
+                          m.willCaptureTokenIds.length > 0
+                            ? 'border-[#EF4444] bg-[#EF4444]/20 text-[#FCA5A5] hover:bg-[#EF4444]/32'
+                            : m.willReachLibertad
+                              ? 'border-[#22C55E] bg-[#22C55E]/20 text-[#86EFAC] hover:bg-[#22C55E]/32'
+                              : 'border-[#38BDF8]/65 bg-[#1B3352] text-[#E0F2FE] hover:bg-[#23436B]'
+                        }`}
+                      >
+                        {formatMoveLabel(m)}
+                      </button>
+                    ))}
+                    {gameState.legalMoves.length === 0 && (
+                      <button
+                        type="button"
+                        onClick={handlePassTurn}
+                        className="min-h-[34px] w-full inline-flex items-center justify-center gap-1 rounded-lg border border-[#3B4E64] bg-[#16202F] px-2 py-1 text-xs font-semibold text-[#CBD5E1] hover:border-[#38BDF8] cursor-pointer"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>{s.endTurn}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
 
-            {/* Compact Yard Events Log (fills remaining right-column space smoothly without scroll overflow) */}
+            {/* Compact Yard Events Log (fills remaining right-column space smoothly) */}
             <div className="flex flex-1 min-h-0 flex-col rounded-xl border border-[#243244] bg-[#0D1522]/90 p-2 shadow-lg">
               <div className="flex items-center justify-between border-b border-[#1D293B] pb-1">
                 <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#9AA3B0]">
@@ -1241,7 +1333,7 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
       )}
 
       {/* PAUSE MODAL */}
-      {paused && gameState.phase !== 'GAME_OVER' && (
+      {paused && gameState.phase !== 'PARTIDA_TERMINADA' && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-4">
           <div className="w-full max-w-sm rounded-xl border border-[#2C3A4E] bg-[#111926] p-6 shadow-2xl">
             <h2 className="font-display text-3xl font-bold text-[#F1EDE4]">{s.pausedTitle}</h2>
@@ -1278,7 +1370,7 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
       )}
 
       {/* VICTORY MODAL */}
-      {gameState.phase === 'GAME_OVER' && winnerPlayer && (
+      {gameState.phase === 'PARTIDA_TERMINADA' && winnerPlayer && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/85 p-4">
           <div className="w-full max-w-md rounded-xl border border-[#38BDF8]/60 bg-[#111926] p-6 shadow-2xl">
             <div className="flex items-center gap-3">
@@ -1312,7 +1404,7 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
                     <span className="font-semibold text-[#F1EDE4]">{p.name}</span>
                   </div>
                   <div className="font-mono-tabular text-xs text-[#9AA3B0]">
-                    {p.tokens.filter((t) => t.location === 'LIBERTAD').length}/4 · {p.captures}{' '}
+                    {p.tokens.filter((t) => !t.isPolice && t.location === 'LIBERTAD').length}/4 · {p.captures}{' '}
                     {s.captures}
                   </div>
                 </div>
@@ -1342,7 +1434,3 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
     </div>
   );
 };
-
-function resolutionOwnerIdx(state: GameState): number {
-  return state.currentPlayerIdx;
-}

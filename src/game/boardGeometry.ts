@@ -511,37 +511,58 @@ export const CLASSIC_SAFE_TRACK_INDICES = new Set<number>(
   TRACK_GRID_COORDS.map((c, idx) => (ROWS[c.y][c.x].isSafe ? idx : -1)).filter((i) => i >= 0)
 );
 
+export const POLICE_HOME_STEPS = 9; // Offset from Salida ('9') to team's colored '3' square on the outer ring
+
+export function getColored3CellForColor(color: PlayerColor): MatrixCell {
+  const found = BOARD_CELL_TABLE.find(
+    (cell) => cell.kind === 'PERIMETER' && cell.color === color && cell.label === '3'
+  );
+  if (!found) {
+    throw new Error(`Colored '3' tile not found in ROWS for ${color}`);
+  }
+  return found;
+}
+
 export interface SeatGeometry {
   seatIndex: 0 | 1 | 2 | 3;
   color: PlayerColor;
   salidaIndex: number; // Track index 0..59 for normal/corner salida (9)
   salidaCoordYX: GridCoordYX; // Logical (Y,X) of salidaIndex
-  special3Index: number; // Track index for 6+3 direct release (step +3)
+  special3Index: number; // Track index for 6+3 direct release (step +3 from Salida)
+  colored3Index: number; // Track index 0..59 of the team's colored '3' perimeter square (offset +9)
+  colored3CoordYX: GridCoordYX; // Logical (Y,X) of the team's colored '3' square
   specialXIndex: number; // Track index for 6+6 direct release (step +6, colored X)
   cantonEntryIndex: number; // Track index where team turns into Cantón (cell '4')
   altEntryIndex: number; // Track index of the team's own quadrant bifurcation '14'
-  celdaBoundsYX: { y: number; x: number; h: number; w: number };
-  celdaTokenSlots: GeometricPointYX[]; // 4 token rest positions inside Celda in (Y,X)
+  courtyardAnchorsYX: readonly GeometricPointYX[]; // Balanced radial communal positions inside the open central octagonal courtyard (NOT board tiles)
+  courtyardExitGateYX: GeometricPointYX; // Open octagonal fence perimeter exit point toward Salida
+  courtyardEscapeWaypointsYX: readonly GeometricPointYX[]; // Courtyard exit path from central courtyard toward Salida (avoids watchtower)
   cantonCoords: GeometricPointYX[]; // 5 Cantón steps (56..60) + 6th Purple Escape Stairs (61=Libertad) in (Y,X)
 }
 
 export const SEAT_GEOMETRIES: Record<0 | 1 | 2 | 3, SeatGeometry> = {
-  // Seat 0: Top-Left Equipo Azul — Salida (0,0)=0, Entry (0,5)=55 -> turns down column X=5 into (5,5) [6-6]
+  // Seat 0: Equipo Azul — Cuadrante Noroeste del patio central abierto, Salida (0,0)=0, Casilla 3 Azul (9,0)=9
   0: {
     seatIndex: 0,
     color: 'blue',
     salidaIndex: 0,
     salidaCoordYX: { y: 0, x: 0 },
     special3Index: 3,
+    colored3Index: 9,
+    colored3CoordYX: { y: 9, x: 0 },
     specialXIndex: 6,
     cantonEntryIndex: 55,
     altEntryIndex: 5,
-    celdaBoundsYX: { y: 1.0, x: 1.0, h: 2.5, w: 3.0 },
-    celdaTokenSlots: [
-      { y: 1.15, x: 1.35 },
-      { y: 1.15, x: 2.35 },
-      { y: 2.2, x: 2.2 },
-      { y: 2.2, x: 3.15 },
+    courtyardAnchorsYX: [
+      { y: 6.24, x: 6.45 },
+      { y: 6.72, x: 5.52 },
+      { y: 7.42, x: 6.42 },
+      { y: 7.66, x: 5.48 },
+    ],
+    courtyardExitGateYX: { y: 5.85, x: 4.88 },
+    courtyardEscapeWaypointsYX: [
+      { y: 4.45, x: 3.95 },
+      { y: 2.35, x: 2.15 },
     ],
     cantonCoords: [
       { y: 1.0, x: 5.0 },
@@ -552,22 +573,28 @@ export const SEAT_GEOMETRIES: Record<0 | 1 | 2 | 3, SeatGeometry> = {
       { y: 5.0, x: 5.0 }, // Stair (5,5) [6-6]
     ],
   },
-  // Seat 1: Top-Right Equipo Verde — Salida (0,15)=45, Entry (5,15)=40 -> turns left row Y=5 into (5,10) [6-11]
+  // Seat 1: Equipo Verde — Cuadrante Noreste del patio central abierto, Salida (0,15)=45, Casilla 3 Verde (0,6)=54
   1: {
     seatIndex: 1,
     color: 'green',
     salidaIndex: 45,
     salidaCoordYX: { y: 0, x: 15 },
     special3Index: 48,
+    colored3Index: 54,
+    colored3CoordYX: { y: 0, x: 6 },
     specialXIndex: 51,
     cantonEntryIndex: 40,
     altEntryIndex: 50,
-    celdaBoundsYX: { y: 1.0, x: 11.2, h: 2.5, w: 3.1 },
-    celdaTokenSlots: [
-      { y: 1.15, x: 11.75 },
-      { y: 1.15, x: 12.85 },
-      { y: 2.2, x: 11.75 },
-      { y: 2.2, x: 12.85 },
+    courtyardAnchorsYX: [
+      { y: 6.24, x: 9.55 },
+      { y: 6.72, x: 10.48 },
+      { y: 7.42, x: 9.58 },
+      { y: 7.66, x: 10.52 },
+    ],
+    courtyardExitGateYX: { y: 5.85, x: 11.12 },
+    courtyardEscapeWaypointsYX: [
+      { y: 4.45, x: 12.05 },
+      { y: 2.35, x: 13.85 },
     ],
     cantonCoords: [
       { y: 5.0, x: 14.0 },
@@ -578,22 +605,28 @@ export const SEAT_GEOMETRIES: Record<0 | 1 | 2 | 3, SeatGeometry> = {
       { y: 5.0, x: 10.0 }, // Stair (5,10) [6-11]
     ],
   },
-  // Seat 2: Bottom-Right Equipo Amarillo — Salida (15,15)=30, Entry (15,10)=25 -> turns up col X=10 into (10,10) [11-11]
+  // Seat 2: Equipo Amarillo — Cuadrante Sureste del patio central abierto, Salida (15,15)=30, Casilla 3 Amarillo (6,15)=39
   2: {
     seatIndex: 2,
     color: 'yellow',
     salidaIndex: 30,
     salidaCoordYX: { y: 15, x: 15 },
     special3Index: 33,
+    colored3Index: 39,
+    colored3CoordYX: { y: 6, x: 15 },
     specialXIndex: 36,
     cantonEntryIndex: 25,
     altEntryIndex: 35,
-    celdaBoundsYX: { y: 11.8, x: 11.2, h: 2.8, w: 3.1 },
-    celdaTokenSlots: [
-      { y: 12.0, x: 11.65 },
-      { y: 12.0, x: 12.8 },
-      { y: 13.1, x: 11.65 },
-      { y: 13.1, x: 12.8 },
+    courtyardAnchorsYX: [
+      { y: 8.55, x: 9.55 },
+      { y: 9.05, x: 10.48 },
+      { y: 9.85, x: 9.55 },
+      { y: 10.08, x: 8.55 },
+    ],
+    courtyardExitGateYX: { y: 10.45, x: 11.12 },
+    courtyardEscapeWaypointsYX: [
+      { y: 11.95, x: 12.35 },
+      { y: 13.85, x: 13.95 },
     ],
     cantonCoords: [
       { y: 14.0, x: 10.0 },
@@ -604,22 +637,28 @@ export const SEAT_GEOMETRIES: Record<0 | 1 | 2 | 3, SeatGeometry> = {
       { y: 10.0, x: 10.0 }, // Stair (10,10) [11-11]
     ],
   },
-  // Seat 3: Bottom-Left Equipo Rojo — Salida (15,0)=15, Entry (10,0)=10 -> turns right row Y=10 into (10,5) [11-6]
+  // Seat 3: Equipo Rojo — Cuadrante Suroeste del patio central abierto, Salida (15,0)=15, Casilla 3 Rojo (15,9)=24
   3: {
     seatIndex: 3,
     color: 'red',
     salidaIndex: 15,
     salidaCoordYX: { y: 15, x: 0 },
     special3Index: 18,
+    colored3Index: 24,
+    colored3CoordYX: { y: 15, x: 9 },
     specialXIndex: 21,
     cantonEntryIndex: 10,
     altEntryIndex: 20,
-    celdaBoundsYX: { y: 11.8, x: 1.0, h: 2.8, w: 3.1 },
-    celdaTokenSlots: [
-      { y: 12.0, x: 1.55 },
-      { y: 12.0, x: 2.65 },
-      { y: 13.1, x: 1.55 },
-      { y: 13.1, x: 2.65 },
+    courtyardAnchorsYX: [
+      { y: 8.55, x: 6.45 },
+      { y: 9.05, x: 5.52 },
+      { y: 9.85, x: 6.45 },
+      { y: 10.08, x: 7.45 },
+    ],
+    courtyardExitGateYX: { y: 10.45, x: 4.88 },
+    courtyardEscapeWaypointsYX: [
+      { y: 11.95, x: 3.65 },
+      { y: 13.85, x: 2.05 },
     ],
     cantonCoords: [
       { y: 10.0, x: 1.0 },
@@ -632,15 +671,206 @@ export const SEAT_GEOMETRIES: Record<0 | 1 | 2 | 3, SeatGeometry> = {
   },
 };
 
+/**
+ * Validates that a geometric (Y, X) point lies safely inside the walkable open
+ * central octagonal courtyard over COURTYARD cells, strictly avoiding the central
+ * watchtower, its staircase, and the four purple Libertad stairs.
+ */
+export function isInsideCourtyardWalkable(y: number, x: number): boolean {
+  if (y < 5.75 || y > 10.45 || x < 5.15 || x > 10.85) return false;
+  const row = Math.floor(y);
+  const col = Math.floor(x);
+  const cell = ROWS[row]?.[col];
+  if (!cell || cell.kind !== 'COURTYARD') return false;
+
+  // Exclude central watchtower & its SE staircase footprint + vertical roof visual occlusion zone
+  if (y >= 6.45 && y <= 9.35 && x >= 6.95 && x <= 9.12) return false;
+  if (y < 6.55 && x >= 7.15 && x <= 8.85) return false;
+  if (Math.hypot(y - 8.0, x - 8.0) < 1.32) return false;
+
+  // Keep slight clearance from the 4 diagonal octagonal fence corners / purple stairs
+  if (y < 6.08 && x < 6.08) return false;
+  if (y < 6.08 && x > 9.92) return false;
+  if (y > 9.92 && x < 6.08) return false;
+  if (y > 9.92 && x > 9.92) return false;
+
+  return true;
+}
+
+/**
+ * 1. Logical Position accessor (strictly decoupled from courtyard ambient positions):
+ * While ENCARCELADO or LIBRE, logicalCoordYX is null (occupies NO circuit or meta tile).
+ */
+export function getTokenLogicalPosition(
+  token: TokenState,
+  seatIndex: 0 | 1 | 2 | 3
+): {
+  prisonState: TokenState['prisonState'];
+  logicalCoordYX: GridCoordYX | null;
+  trackIndex: number | null;
+  altLane: TokenState['altLane'];
+  cantonSlot: number | null;
+} {
+  if (token.isPolice) {
+    const seat = SEAT_GEOMETRIES[seatIndex];
+    const trackIdx =
+      token.trackIndex !== null
+        ? ((token.trackIndex % 60) + 60) % 60
+        : token.stepsWalked >= 0
+          ? (seat.salidaIndex + token.stepsWalked) % 60
+          : seat.colored3Index;
+    return {
+      prisonState: 'EN_CIRCUITO',
+      logicalCoordYX: TRACK_GRID_COORDS[trackIdx],
+      trackIndex: trackIdx,
+      altLane: null,
+      cantonSlot: null,
+    };
+  }
+  if (token.location === 'CELDA' || token.stepsWalked < 0) {
+    return {
+      prisonState: 'ENCARCELADO',
+      logicalCoordYX: null,
+      trackIndex: null,
+      altLane: null,
+      cantonSlot: null,
+    };
+  }
+  if (token.location === 'LIBERTAD' || token.stepsWalked >= LIBERTAD_STEP) {
+    return {
+      prisonState: 'LIBRE',
+      logicalCoordYX: null,
+      trackIndex: null,
+      altLane: null,
+      cantonSlot: null,
+    };
+  }
+  if (token.location === 'ALT_LANE' && token.altLane) {
+    const spec = ALT_SAFE_LANES[token.altLane.side];
+    const clampedSlot = Math.max(0, Math.min(spec.coordsYX.length - 1, token.altLane.slot));
+    return {
+      prisonState: 'EN_RUTA_SEGURA',
+      logicalCoordYX: spec.coordsYX[clampedSlot],
+      trackIndex: null,
+      altLane: { ...token.altLane },
+      cantonSlot: null,
+    };
+  }
+  if (token.location === 'CANTON' || token.stepsWalked > MAX_TRACK_STEPS) {
+    const seat = SEAT_GEOMETRIES[seatIndex];
+    const cantonIdx = Math.max(0, Math.min(5, token.stepsWalked - (MAX_TRACK_STEPS + 1)));
+    const pt = seat.cantonCoords[cantonIdx];
+    return {
+      prisonState: 'EN_META',
+      logicalCoordYX: { y: Math.floor(pt.y), x: Math.floor(pt.x) },
+      trackIndex: null,
+      altLane: null,
+      cantonSlot: cantonIdx,
+    };
+  }
+  const trackIdx = (SEAT_GEOMETRIES[seatIndex].salidaIndex + token.stepsWalked) % 60;
+  return {
+    prisonState: 'EN_CIRCUITO',
+    logicalCoordYX: TRACK_GRID_COORDS[trackIdx],
+    trackIndex: trackIdx,
+    altLane: null,
+    cantonSlot: null,
+  };
+}
+
+/**
+ * 2. Visual Courtyard Anchor accessor: projects continuous geometric (Y, X) courtyard spot
+ * directly via geometricToScreen (independent of board tile centers).
+ */
+export function getCourtyardAnchorYX(
+  seatIndex: 0 | 1 | 2 | 3,
+  tokenNumber: number
+): GeometricPointYX {
+  const seat = SEAT_GEOMETRIES[seatIndex];
+  return seat.courtyardAnchorsYX[tokenNumber % 4];
+}
+
+export function getCourtyardVisualPoint(
+  seatIndex: 0 | 1 | 2 | 3,
+  tokenNumber: number,
+  liftZ = 0
+): ScreenPoint {
+  const anchor = getCourtyardAnchorYX(seatIndex, tokenNumber);
+  return geometricToScreen(anchor.y, anchor.x, liftZ);
+}
+
+/**
+ * Continuous geometric (Y, X) escape trajectory from the prisoner's live courtyard
+ * position through the octagonal enclosure exit toward their quadrant Salida (+toSteps).
+ */
+export function getEscapePathGeomYX(
+  seatIndex: 0 | 1 | 2 | 3,
+  tokenNumber: number,
+  toSteps: number,
+  fromGeomYX?: GeometricPointYX
+): GeometricPointYX[] {
+  const seat = SEAT_GEOMETRIES[seatIndex];
+  const startPt = fromGeomYX ?? seat.courtyardAnchorsYX[tokenNumber % 4];
+  const points: GeometricPointYX[] = [
+    startPt,
+    seat.courtyardExitGateYX,
+    ...seat.courtyardEscapeWaypointsYX,
+  ];
+  for (let s = 0; s <= toSteps; s++) {
+    const gp = getTokenGridPoint(seatIndex, tokenNumber, s, null);
+    points.push({ y: gp.y + 0.5, x: gp.x + 0.5 });
+  }
+  return points;
+}
+
+/**
+ * 3. Salida cell accessor (strictly separate from courtyard anchors).
+ */
+export function getSalidaCell(seatIndex: 0 | 1 | 2 | 3): {
+  trackIndex: number;
+  coordYX: GridCoordYX;
+  screenCenter: ScreenPoint;
+} {
+  const seat = SEAT_GEOMETRIES[seatIndex];
+  return {
+    trackIndex: seat.salidaIndex,
+    coordYX: seat.salidaCoordYX,
+    screenCenter: logicalToScreen(seat.salidaCoordYX.y, seat.salidaCoordYX.x, 0),
+  };
+}
+
+/**
+ * 4. Meta (Cantón + Libertad stairs) accessor (strictly separate from courtyard anchors).
+ */
+export function getMetaPortalCell(seatIndex: 0 | 1 | 2 | 3): {
+  cantonEntryTrackIndex: number;
+  cantonCoords: readonly GeometricPointYX[];
+  stairCoordYX: GridCoordYX;
+} {
+  const seat = SEAT_GEOMETRIES[seatIndex];
+  const last = seat.cantonCoords[seat.cantonCoords.length - 1];
+  return {
+    cantonEntryTrackIndex: seat.cantonEntryIndex,
+    cantonCoords: seat.cantonCoords,
+    stairCoordYX: { y: Math.floor(last.y), x: Math.floor(last.x) },
+  };
+}
+
 export function getTokenGridPoint(
   seatIndex: 0 | 1 | 2 | 3,
   tokenNumber: number,
   stepsWalked: number,
-  altLane: TokenState['altLane'] = null
+  altLane: TokenState['altLane'] = null,
+  isPolice = false
 ): GeometricPointYX {
   const seat = SEAT_GEOMETRIES[seatIndex];
+  if (isPolice) {
+    const steps = stepsWalked >= 0 ? stepsWalked : POLICE_HOME_STEPS;
+    const trackIdx = (seat.salidaIndex + steps) % 60;
+    return TRACK_GRID_COORDS[trackIdx];
+  }
   if (stepsWalked < 0) {
-    return seat.celdaTokenSlots[tokenNumber % 4];
+    return seat.courtyardAnchorsYX[tokenNumber % 4];
   }
   if (altLane) {
     const spec = ALT_SAFE_LANES[altLane.side];
@@ -655,19 +885,39 @@ export function getTokenGridPoint(
   return seat.cantonCoords[cantonIdx];
 }
 
+export function getTokenVisualPosition(
+  seatIndex: 0 | 1 | 2 | 3,
+  tokenNumber: number,
+  stepsWalked: number,
+  liftZ = 0,
+  altLane: TokenState['altLane'] = null,
+  isPolice = false
+): ScreenPoint {
+  if (!isPolice && stepsWalked < 0) {
+    return getCourtyardVisualPoint(seatIndex, tokenNumber, liftZ);
+  }
+  const gp = getTokenGridPoint(seatIndex, tokenNumber, stepsWalked, altLane, isPolice);
+  return logicalToScreen(gp.y, gp.x, liftZ);
+}
+
 export function getTokenWorldPoint(
   seatIndex: 0 | 1 | 2 | 3,
   tokenNumber: number,
   stepsWalked: number,
   liftZ = 0,
-  altLane: TokenState['altLane'] = null
+  altLane: TokenState['altLane'] = null,
+  isPolice = false
 ): ScreenPoint {
-  const gp = getTokenGridPoint(seatIndex, tokenNumber, stepsWalked, altLane);
-  return logicalToScreen(gp.y, gp.x, liftZ);
+  return getTokenVisualPosition(seatIndex, tokenNumber, stepsWalked, liftZ, altLane, isPolice);
 }
 
-export function getTrackIndexForSteps(seatIndex: 0 | 1 | 2 | 3, stepsWalked: number): number | null {
-  if (stepsWalked < 0 || stepsWalked > MAX_TRACK_STEPS) return null;
+export function getTrackIndexForSteps(
+  seatIndex: 0 | 1 | 2 | 3,
+  stepsWalked: number,
+  isPolice = false
+): number | null {
+  if (stepsWalked < 0) return null;
+  if (!isPolice && stepsWalked > MAX_TRACK_STEPS) return null;
   const seat = SEAT_GEOMETRIES[seatIndex];
   return (seat.salidaIndex + stepsWalked) % 60;
 }

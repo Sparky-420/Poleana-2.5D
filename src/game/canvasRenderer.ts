@@ -9,13 +9,21 @@ import {
   SEAT_GEOMETRIES,
   TRACK_GRID_COORDS,
   type ScreenPoint,
+  geometricToLogical,
   geometricToScreen,
   getCoordYXForTrackIndex,
+  getEscapePathGeomYX,
   getTokenGridPoint,
   getTokenWorldPoint,
   gridToScreen,
   screenToGeometric,
 } from './boardGeometry';
+import {
+  drawInmatePawn,
+  drawPolicePawn,
+  getPrisonerFacingDirection,
+} from './characterPresentation';
+import { type CourtyardPose, getCourtyardPrisonerPose } from './courtyardAmbience';
 import { COLOR_PALETTE } from './i18n';
 import type {
   AltLanePos,
@@ -50,11 +58,12 @@ interface FloatingCallout {
 export interface TokenHopAnimation {
   tokenId: string;
   partnerTokenId?: string;
+  isPolice?: boolean;
   seatIndex: 0 | 1 | 2 | 3;
   tokenNumber: number;
   partnerTokenNumber?: number;
   color: PlayerColor;
-  pathPointsYX: Array<{ y: number; x: number }>;
+  pathGeomPointsYX: Array<{ y: number; x: number }>;
   progress: number;
   speedStepsPerSec: number;
   onStep?: (stepIdx: number) => void;
@@ -64,6 +73,7 @@ export interface TokenHopAnimation {
 
 export interface CaptureFlyAnimation {
   tokenId: string;
+  isPolice?: boolean;
   color: PlayerColor;
   startX: number;
   startY: number;
@@ -77,29 +87,6 @@ export interface BoardHitResult {
   tokenId?: string;
   move?: LegalMoveOption;
 }
-
-// Baked demo pawns on the outer track in the reference artwork (exact visual bounds in Y,X).
-const STATIC_TRACK_PATCHES_YX: Array<{
-  y0: number;
-  y1: number;
-  x0: number;
-  x1: number;
-  headY: number;
-  headRx?: number;
-  headRy?: number;
-  headBg: string;
-  fill: string;
-  border?: string;
-  textColor: string;
-  label: string;
-}> = [
-  { y0: 0.06, y1: 0.94, x0: 6.06, x1: 6.94, headY: -0.26, headRx: 8.0, headRy: 7.5, headBg: '#3A392C', fill: '#3B8A4E', textColor: '#F8FAFC', label: '3' },
-  { y0: 6.06, y1: 6.96, x0: 0.06, x1: 0.94, headY: 5.74, headRx: 7.5, headRy: 6.0, headBg: '#9B988E', fill: '#2D72AE', border: '#6B9FD1', textColor: '#F8FAFC', label: 'X' },
-  { y0: 11.86, y1: 13.02, x0: 0.06, x1: 0.94, headY: 11.62, headRx: 13.5, headRy: 7.0, headBg: '#ADA697', fill: '#BFB7A4', textColor: '#1E252B', label: '6' },
-  { y0: 15.06, y1: 15.92, x0: 6.06, x1: 6.94, headY: 14.78, headRx: 7.5, headRy: 6.0, headBg: '#969083', fill: '#B83C3A', textColor: '#F8FAFC', label: 'X' },
-  { y0: 4.96, y1: 6.04, x0: 15.06, x1: 15.94, headY: 4.50, headRx: 7.5, headRy: 8.5, headBg: '#9E9D91', fill: '#ABA89C', textColor: '#1E252B', label: '4' },
-  { y0: 8.16, y1: 9.36, x0: 15.06, x1: 15.94, headY: 7.82, headRx: 7.5, headRy: 6.0, headBg: '#B2AC9E', fill: '#BEB6A2', textColor: '#1E252B', label: '1' },
-];
 
 export class LecumberriCanvasRenderer {
   private particles: Particle[] = Array.from({ length: 120 }, () => ({
@@ -130,7 +117,6 @@ export class LecumberriCanvasRenderer {
   private shakeIntensity = 0;
   private hitstopTimer = 0;
   private time = 0;
-  private cellBarSlide: Record<number, number> = { 0: 0, 1: 0, 2: 0, 3: 0 };
   private hoveredCoord: GridCoordYX | null = null;
 
   public setHoveredCoord(coord: GridCoordYX | null) {
@@ -141,10 +127,6 @@ export class LecumberriCanvasRenderer {
     return !!this.hopAnim;
   }
 
-  public triggerCellOpen(seatIndex: 0 | 1 | 2 | 3) {
-    this.cellBarSlide[seatIndex] = 1.0;
-  }
-
   public triggerCaptureFeedback(
     ix: number,
     iy: number,
@@ -152,6 +134,7 @@ export class LecumberriCanvasRenderer {
     colorHex: string,
     victimFly?: {
       tokenId: string;
+      isPolice?: boolean;
       color: PlayerColor;
       startX: number;
       startY: number;
@@ -177,6 +160,21 @@ export class LecumberriCanvasRenderer {
     }
   }
 
+  public triggerPoliceReturn(returnFly: {
+    tokenId: string;
+    color: PlayerColor;
+    startX: number;
+    startY: number;
+    endX: number;
+    endY: number;
+  }) {
+    this.captureAnims.push({
+      ...returnFly,
+      isPolice: true,
+      progress: 0,
+    });
+  }
+
   public triggerCallout(ix: number, iy: number, text: string, color: string) {
     this.callouts.push({
       text,
@@ -192,6 +190,9 @@ export class LecumberriCanvasRenderer {
   public startTokenHop(params: {
     tokenId: string;
     partnerTokenId?: string;
+    isPolice?: boolean;
+    fromTrackIndex?: number | null;
+    stepsCount?: number;
     seatIndex: 0 | 1 | 2 | 3;
     tokenNumber: number;
     partnerTokenNumber?: number;
@@ -204,14 +205,27 @@ export class LecumberriCanvasRenderer {
     onStep?: (stepIdx: number) => void;
     onComplete: () => void;
   }) {
-    const pathPointsYX: Array<{ y: number; x: number }> = [];
+    const pathGeomPointsYX: Array<{ y: number; x: number }> = [];
+    const pushTileCenter = (gp: { y: number; x: number }) => {
+      pathGeomPointsYX.push({ y: gp.y + 0.5, x: gp.x + 0.5 });
+    };
 
     if (params.isEscape) {
-      pathPointsYX.push(getTokenGridPoint(params.seatIndex, params.tokenNumber, -1, null));
-      for (let s = 0; s <= params.toSteps; s++) {
-        pathPointsYX.push(getTokenGridPoint(params.seatIndex, params.tokenNumber, s, null));
+      const livePose = getCourtyardPrisonerPose(params.seatIndex, params.tokenNumber, this.time);
+      pathGeomPointsYX.push(
+        ...getEscapePathGeomYX(
+          params.seatIndex,
+          params.tokenNumber,
+          params.toSteps,
+          livePose.geomYX
+        )
+      );
+    } else if (params.isPolice && params.fromTrackIndex !== undefined && params.fromTrackIndex !== null) {
+      const stepCount = params.stepsCount ?? ((params.toSteps - params.fromSteps + 60) % 60);
+      for (let k = 0; k <= stepCount; k++) {
+        const idx = (params.fromTrackIndex + k) % 60;
+        pushTileCenter(TRACK_GRID_COORDS[idx]);
       }
-      this.triggerCellOpen(params.seatIndex);
     } else if (params.toAltLane) {
       const startSlot =
         params.fromAltLane && params.fromAltLane.side === params.toAltLane.side
@@ -222,11 +236,11 @@ export class LecumberriCanvasRenderer {
         const seatSalida = SEAT_GEOMETRIES[params.seatIndex].salidaIndex;
         const bifStep = (laneSpec.bifurcationTrackIdx - seatSalida + 60) % 60;
         for (let s = params.fromSteps; s <= bifStep; s++) {
-          pathPointsYX.push(getTokenGridPoint(params.seatIndex, params.tokenNumber, s, null));
+          pushTileCenter(getTokenGridPoint(params.seatIndex, params.tokenNumber, s, null));
         }
       }
       for (let slot = startSlot; slot <= params.toAltLane.slot; slot++) {
-        pathPointsYX.push(
+        pushTileCenter(
           getTokenGridPoint(params.seatIndex, params.tokenNumber, params.toSteps, {
             side: params.toAltLane.side,
             slot,
@@ -236,7 +250,7 @@ export class LecumberriCanvasRenderer {
     } else if (params.fromAltLane) {
       const laneSpec = ALT_SAFE_LANES[params.fromAltLane.side];
       for (let slot = params.fromAltLane.slot; slot < laneSpec.coordsYX.length; slot++) {
-        pathPointsYX.push(
+        pushTileCenter(
           getTokenGridPoint(params.seatIndex, params.tokenNumber, params.fromSteps, {
             side: params.fromAltLane.side,
             slot,
@@ -246,32 +260,41 @@ export class LecumberriCanvasRenderer {
       const seatSalida = SEAT_GEOMETRIES[params.seatIndex].salidaIndex;
       const convStep = ((laneSpec.bifurcationTrackIdx - seatSalida + 60) % 60) + 5;
       for (let s = convStep; s <= params.toSteps; s++) {
-        pathPointsYX.push(getTokenGridPoint(params.seatIndex, params.tokenNumber, s, null));
+        pushTileCenter(getTokenGridPoint(params.seatIndex, params.tokenNumber, s, null));
       }
     } else {
       for (let s = params.fromSteps; s <= params.toSteps; s++) {
-        pathPointsYX.push(getTokenGridPoint(params.seatIndex, params.tokenNumber, s, null));
+        pushTileCenter(
+          getTokenGridPoint(params.seatIndex, params.tokenNumber, s, null, Boolean(params.isPolice))
+        );
       }
     }
 
-    if (pathPointsYX.length < 2) {
-      pathPointsYX.push(
-        getTokenGridPoint(params.seatIndex, params.tokenNumber, params.toSteps, params.toAltLane)
+    if (pathGeomPointsYX.length < 2) {
+      pushTileCenter(
+        getTokenGridPoint(
+          params.seatIndex,
+          params.tokenNumber,
+          params.toSteps,
+          params.toAltLane,
+          Boolean(params.isPolice)
+        )
       );
     }
 
     this.hopAnim = {
       tokenId: params.tokenId,
       partnerTokenId: params.partnerTokenId,
+      isPolice: params.isPolice,
       seatIndex: params.seatIndex,
       tokenNumber: params.tokenNumber,
       partnerTokenNumber: params.partnerTokenNumber,
       color: params.color,
-      pathPointsYX,
+      pathGeomPointsYX,
       progress: 0,
       speedStepsPerSec: params.isEscape
-        ? 4.6
-        : Math.min(11, Math.max(7.2, pathPointsYX.length * 1.4)),
+        ? 5.8
+        : Math.min(11, Math.max(7.2, pathGeomPointsYX.length * 1.4)),
       onStep: params.onStep,
       lastStepIndex: 0,
       onComplete: params.onComplete,
@@ -312,12 +335,6 @@ export class LecumberriCanvasRenderer {
       this.shakeTimer = Math.max(0, this.shakeTimer - dt);
     }
 
-    for (const k of [0, 1, 2, 3]) {
-      if (this.cellBarSlide[k] > 0) {
-        this.cellBarSlide[k] = Math.max(0, this.cellBarSlide[k] - dt * 1.6);
-      }
-    }
-
     for (const m of this.dustMotes) {
       m.x += m.speedX * dt;
       m.y += m.speedY * dt;
@@ -353,13 +370,13 @@ export class LecumberriCanvasRenderer {
 
     if (this.hopAnim) {
       const h = this.hopAnim;
-      const maxProg = Math.max(0, h.pathPointsYX.length - 1);
+      const maxProg = Math.max(0, h.pathGeomPointsYX.length - 1);
       h.progress = Math.min(maxProg, h.progress + dt * h.speedStepsPerSec);
       const stepFloor = Math.floor(h.progress);
       if (stepFloor > h.lastStepIndex) {
         h.lastStepIndex = stepFloor;
-        const gp = h.pathPointsYX[stepFloor];
-        const pt = gridToScreen(gp.y, gp.x);
+        const gp = h.pathGeomPointsYX[stepFloor];
+        const pt = geometricToScreen(gp.y, gp.x);
         this.spawnBurst(pt.x, pt.y, '#94A3B8', 4, 42);
         h.onStep?.(stepFloor);
       }
@@ -376,7 +393,9 @@ export class LecumberriCanvasRenderer {
     pixelW: number,
     pixelH: number,
     state: GameState,
-    options?: { showCoordinates?: boolean }
+    options?: {
+      showCoordinates?: boolean;
+    }
   ) {
     const showCoordinates = options?.showCoordinates ?? true;
     const sx = pixelW / INTERFACE_W;
@@ -391,7 +410,6 @@ export class LecumberriCanvasRenderer {
       ctx.translate((Math.random() - 0.5) * mag * 2, (Math.random() - 0.5) * mag * 2);
     }
 
-    this.drawStaticSpriteCleanup(ctx);
     this.drawTurnIndicators(ctx, state);
     if (showCoordinates) {
       this.drawCoordinateMatrixOverlay(ctx);
@@ -429,149 +447,10 @@ export class LecumberriCanvasRenderer {
     ctx.closePath();
   }
 
-  /**
-   * Covers static baked demo pawns/arrows/debug axis label in the artwork so live state
-   * and ROWS-calibrated markings appear cleanly without invading Blue Base or the courtyard.
-   */
-  private drawStaticSpriteCleanup(ctx: CanvasRenderingContext2D) {
-    ctx.save();
-
-    // 1. Clean the baked-in blue pawn in (4, 1) and the cyan demo arrow strip strictly
-    // along the exterior concrete walkway without touching Blue Base [Y=1..4, X=1..4],
-    // its dark base shadow [Y=4.0..4.38], or the upper staircases [Y>=3.12].
-    const pawnTop = geometricToScreen(3.32, 1.48);
-    const pawnBot = geometricToScreen(4.06, 1.48);
-    const pawnHeadGrad = ctx.createLinearGradient(pawnTop.x, pawnTop.y, pawnBot.x, pawnBot.y);
-    pawnHeadGrad.addColorStop(0, 'rgba(84, 78, 66, 0)');
-    pawnHeadGrad.addColorStop(0.25, 'rgba(84, 78, 66, 0.96)');
-    pawnHeadGrad.addColorStop(1, 'rgba(116, 118, 113, 0.98)');
-    this.drawGridQuadYX(ctx, 3.30, 1.12, 4.06, 1.84);
-    ctx.fillStyle = pawnHeadGrad;
-    ctx.fill();
-
-    const bodyTop = geometricToScreen(4.02, 1.50);
-    const bodyBot = geometricToScreen(5.10, 1.50);
-    const pawnBodyGrad = ctx.createLinearGradient(bodyTop.x, bodyTop.y, bodyBot.x, bodyBot.y);
-    pawnBodyGrad.addColorStop(0, 'rgba(128, 132, 129, 0.96)');
-    pawnBodyGrad.addColorStop(0.84, 'rgba(128, 132, 129, 0.98)');
-    pawnBodyGrad.addColorStop(1, 'rgba(128, 132, 129, 0)');
-    this.drawGridQuadYX(ctx, 4.02, 1.06, 5.10, 1.94);
-    ctx.fillStyle = pawnBodyGrad;
-    ctx.fill();
-
-    // Lower horizontal arrow band (Y=4.42..5.18, X=1.74..4.68) with soft vertical feathering
-    const lhTop = geometricToScreen(4.42, 3.1);
-    const lhBot = geometricToScreen(5.18, 3.1);
-    const lhGrad = ctx.createLinearGradient(lhTop.x, lhTop.y, lhBot.x, lhBot.y);
-    lhGrad.addColorStop(0, 'rgba(126, 131, 131, 0)');
-    lhGrad.addColorStop(0.16, 'rgba(128, 133, 132, 0.98)');
-    lhGrad.addColorStop(0.84, 'rgba(130, 134, 131, 0.98)');
-    lhGrad.addColorStop(1, 'rgba(130, 134, 131, 0)');
-    this.drawGridQuadYX(ctx, 4.42, 1.74, 5.18, 4.68);
-    ctx.fillStyle = lhGrad;
-    ctx.fill();
-
-    // Vertical bend strictly right of Blue Base right wall (X=4.14..4.86, Y=2.50..5.14)
-    const vbLeft = geometricToScreen(3.75, 4.14);
-    const vbRight = geometricToScreen(3.75, 4.86);
-    const vbGrad = ctx.createLinearGradient(vbLeft.x, vbLeft.y, vbRight.x, vbRight.y);
-    vbGrad.addColorStop(0, 'rgba(124, 126, 122, 0)');
-    vbGrad.addColorStop(0.16, 'rgba(127, 129, 124, 0.98)');
-    vbGrad.addColorStop(0.84, 'rgba(132, 133, 127, 0.98)');
-    vbGrad.addColorStop(1, 'rgba(132, 133, 127, 0)');
-    this.drawGridQuadYX(ctx, 2.50, 4.14, 5.14, 4.86);
-    ctx.fillStyle = vbGrad;
-    ctx.fill();
-
-    // Upper courtyard concrete walkway band (Y=2.42..3.08, X=4.22..11.00) with soft feathering
-    const uwTop = geometricToScreen(2.42, 7.5);
-    const uwBot = geometricToScreen(3.08, 7.5);
-    const uwGrad = ctx.createLinearGradient(uwTop.x, uwTop.y, uwBot.x, uwBot.y);
-    uwGrad.addColorStop(0, 'rgba(155, 155, 148, 0)');
-    uwGrad.addColorStop(0.16, 'rgba(156, 157, 150, 0.98)');
-    uwGrad.addColorStop(0.84, 'rgba(158, 159, 152, 0.98)');
-    uwGrad.addColorStop(1, 'rgba(158, 159, 152, 0)');
-    this.drawGridQuadYX(ctx, 2.42, 4.22, 3.08, 11.00);
-    ctx.fillStyle = uwGrad;
-    ctx.fill();
-
-    // Subtle restoration of concrete slab joints & diagonal fence rail across the cleaned band
-    ctx.strokeStyle = 'rgba(42, 47, 52, 0.30)';
-    ctx.lineWidth = 0.85;
-    for (const cx of [2, 3, 4]) {
-      const a = geometricToScreen(4.46, cx);
-      const b = geometricToScreen(5.12, cx);
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
-      ctx.stroke();
-    }
-    const fA = geometricToScreen(4.64, 4.04);
-    const fB = geometricToScreen(3.78, 4.94);
-    ctx.strokeStyle = 'rgba(58, 66, 74, 0.72)';
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.moveTo(fA.x, fA.y);
-    ctx.lineTo(fB.x, fB.y);
-    ctx.stroke();
-
-    // 2. Softly mask tiny stray demo inmate figures inside inner dirt/stone margins (strictly Y, X)
-    const straySpotsYX: Array<[number, number, number, number, string]> = [
-      [1.02, 9.08, 1.98, 9.68, '#7A725E'],
-      [3.12, 14.08, 4.24, 14.82, '#746D58'],
-      [10.96, 14.08, 12.34, 14.84, '#8A8374'],
-    ];
-    for (const [y0, x0, y1, x1, fill] of straySpotsYX) {
-      this.drawGridQuadYX(ctx, y0, x0, y1, x1);
-      ctx.fillStyle = fill;
-      ctx.fill();
-    }
-
-    // 3. Restore clean tiles over static demo track pawns
-    for (const t of STATIC_TRACK_PATCHES_YX) {
-      const headPt = geometricToScreen(t.headY, (t.x0 + t.x1) / 2);
-      ctx.fillStyle = t.headBg;
-      ctx.beginPath();
-      ctx.ellipse(headPt.x, headPt.y, t.headRx ?? 8.5, t.headRy ?? 7.0, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      this.drawGridQuadYX(ctx, t.y0, t.x0, t.y1, t.x1);
-      ctx.fillStyle = t.fill;
-      ctx.fill();
-      ctx.strokeStyle = t.border ?? '#484F54';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-
-      const c = geometricToScreen((t.y0 + t.y1) / 2, (t.x0 + t.x1) / 2);
-      ctx.fillStyle = t.textColor;
-      ctx.font = '800 11px "JetBrains Mono", monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(t.label, c.x, c.y + 0.5);
-    }
-
-    // Softly blend out the tiny right-hand sliver of the baked-in top-left mockup panel
-    const tlMask = ctx.createLinearGradient(244, 60, 314, 180);
-    tlMask.addColorStop(0, 'rgba(20, 28, 38, 0.96)');
-    tlMask.addColorStop(0.72, 'rgba(24, 33, 44, 0.92)');
-    tlMask.addColorStop(1, 'rgba(24, 33, 44, 0)');
-    ctx.fillStyle = tlMask;
-    ctx.fillRect(244, 58, 72, 124);
-
-    // Mask out the baked-in debug header label ("EJE X · COLUMNAS 1-16 | EJE Y · FILAS 1-16")
-    // so it never appears in portrait or full-frame views.
-    ctx.fillStyle = 'rgba(11, 18, 28, 0.96)';
-    ctx.beginPath();
-    ctx.roundRect(872, 18, 412, 52, 10);
-    ctx.fill();
-
-    ctx.restore();
-  }
-
   private drawTurnIndicators(ctx: CanvasRenderingContext2D, state: GameState) {
     // Central watchtower subtle tap pulse when awaiting human roll
     const isHumanRoll =
-      state.phase === 'AWAIT_ROLL' && !state.players[state.currentPlayerIdx]?.isAI;
+      state.phase === 'ESPERANDO_TIRADA' && !state.players[state.currentPlayerIdx]?.isAI;
     if (isHumanRoll) {
       const wt = gridToScreen(7.5, 7.5);
       const pulse = 0.35 + 0.45 * Math.sin(this.time * 4.5);
@@ -823,7 +702,7 @@ export class LecumberriCanvasRenderer {
     ctx.textBaseline = 'middle';
 
     // 1. Live destination (Y,X) badge for selected token moves
-    if (state.phase === 'SELECT_MOVE' && state.selectedTokenId) {
+    if (state.phase === 'SELECCIONANDO_REO' && state.selectedTokenId) {
       const current = state.players[state.currentPlayerIdx];
       const moves = state.legalMoves.filter((m) => m.tokenId === state.selectedTokenId);
       const seen = new Set<string>();
@@ -834,7 +713,14 @@ export class LecumberriCanvasRenderer {
         if (seen.has(key)) continue;
         seen.add(key);
 
-        const spt = getTokenWorldPoint(current.seatIndex, tok.tokenNumber, m.toSteps, 0, m.toAltLane);
+        const spt = getTokenWorldPoint(
+          current.seatIndex,
+          tok.tokenNumber,
+          m.toSteps,
+          0,
+          m.toAltLane,
+          Boolean(tok.isPolice)
+        );
         const tag = `(${m.toCoordYX.y},${m.toCoordYX.x})`;
         ctx.font = '800 8.5px "JetBrains Mono", monospace';
         const w = ctx.measureText(tag).width + 8;
@@ -854,16 +740,17 @@ export class LecumberriCanvasRenderer {
     if (this.hopAnim) {
       const h = this.hopAnim;
       const idx0 = Math.floor(h.progress);
-      const idx1 = Math.min(h.pathPointsYX.length - 1, idx0 + 1);
+      const idx1 = Math.min(h.pathGeomPointsYX.length - 1, idx0 + 1);
       const frac = h.progress - idx0;
-      const gp0 = h.pathPointsYX[idx0];
-      const gp1 = h.pathPointsYX[idx1];
-      const currCoord = frac >= 0.5 ? gp1 : gp0;
-      const p0 = gridToScreen(gp0.y, gp0.x);
-      const p1 = gridToScreen(gp1.y, gp1.x);
+      const gp0 = h.pathGeomPointsYX[idx0];
+      const gp1 = h.pathGeomPointsYX[idx1];
+      const currGeom = frac >= 0.5 ? gp1 : gp0;
+      const currLogical = geometricToLogical(currGeom.y, currGeom.x);
+      const p0 = geometricToScreen(gp0.y, gp0.x);
+      const p1 = geometricToScreen(gp1.y, gp1.x);
       const ix = p0.x + (p1.x - p0.x) * frac;
       const iy = p0.y + (p1.y - p0.y) * frac;
-      const tag = `(${Math.round(currCoord.y)},${Math.round(currCoord.x)})`;
+      const tag = `(${currLogical.y},${currLogical.x})`;
       ctx.font = '800 8.5px "JetBrains Mono", monospace';
       const w = ctx.measureText(tag).width + 8;
       ctx.fillStyle = 'rgba(8, 13, 22, 0.92)';
@@ -912,7 +799,7 @@ export class LecumberriCanvasRenderer {
   }
 
   private drawMovePathPreview(ctx: CanvasRenderingContext2D, state: GameState) {
-    if (state.phase !== 'SELECT_MOVE') return;
+    if (state.phase !== 'SELECCIONANDO_REO') return;
     const current = state.players[state.currentPlayerIdx];
     if (!current || current.isAI) return;
 
@@ -930,9 +817,22 @@ export class LecumberriCanvasRenderer {
       if (selTok && firstMove) {
         const pts: ScreenPoint[] = [];
         if (firstMove.priorityTier === 'SACAR') {
-          pts.push(getTokenWorldPoint(current.seatIndex, selTok.tokenNumber, -1, 6, null));
-          for (let s = 0; s <= firstMove.toSteps; s++) {
-            pts.push(getTokenWorldPoint(current.seatIndex, selTok.tokenNumber, s, 6, null));
+          const livePose = getCourtyardPrisonerPose(current.seatIndex, selTok.tokenNumber, this.time);
+          const escapePts = getEscapePathGeomYX(
+            current.seatIndex,
+            selTok.tokenNumber,
+            firstMove.toSteps,
+            livePose.geomYX
+          );
+          for (const gp of escapePts) {
+            pts.push(geometricToScreen(gp.y, gp.x, 6));
+          }
+        } else if (selTok.isPolice) {
+          const startTrack =
+            selTok.trackIndex ?? SEAT_GEOMETRIES[current.seatIndex].colored3Index;
+          for (let k = 0; k <= firstMove.steps; k++) {
+            const c = TRACK_GRID_COORDS[(startTrack + k) % 60];
+            pts.push(gridToScreen(c.y, c.x, 6));
           }
         } else if (firstMove.toAltLane) {
           const startSlot =
@@ -1016,7 +916,14 @@ export class LecumberriCanvasRenderer {
     for (const m of moves) {
       const tok = current.tokens.find((t) => t.id === m.tokenId);
       if (!tok) continue;
-      const spt = getTokenWorldPoint(current.seatIndex, tok.tokenNumber, m.toSteps, 0, m.toAltLane);
+      const spt = getTokenWorldPoint(
+        current.seatIndex,
+        tok.tokenNumber,
+        m.toSteps,
+        0,
+        m.toAltLane,
+        Boolean(tok.isPolice)
+      );
       const key = `${Math.round(spt.x)}_${Math.round(spt.y)}`;
       if (drawnDest.has(key)) continue;
       drawnDest.add(key);
@@ -1028,7 +935,9 @@ export class LecumberriCanvasRenderer {
           ? '#22C55E'
           : m.toAltLane
             ? '#FACC15'
-            : '#38BDF8';
+            : tok.isPolice
+              ? '#F59E0B'
+              : '#38BDF8';
 
       ctx.save();
       ctx.globalAlpha = pulse;
@@ -1050,11 +959,33 @@ export class LecumberriCanvasRenderer {
   }
 
   private drawPrisonerFigurines(ctx: CanvasRenderingContext2D, state: GameState) {
+    const movableIds = new Set(state.legalMoves.map((m) => m.tokenId));
+    const isHumanSelect =
+      state.phase === 'SELECCIONANDO_REO' && !state.players[state.currentPlayerIdx]?.isAI;
+
     const tileBuckets = new Map<
       string,
       Array<{ token: TokenState; seatIndex: 0 | 1 | 2 | 3; color: PlayerColor }>
     >();
 
+    const renderList: Array<{
+      sx: number;
+      sy: number;
+      sortY: number;
+      color: PlayerColor;
+      seatIndex: 0 | 1 | 2 | 3;
+      scale: number;
+      highlighted: boolean;
+      selected: boolean;
+      isTower: boolean;
+      isPolice: boolean;
+      facingDir: 1 | -1;
+      ambientPose?: CourtyardPose;
+      stridePhase?: number;
+    }> = [];
+
+    // A. Unreleased prisoners roaming freely inside the open central octagonal courtyard (no bars/cages)
+    // AND B. Active board tokens (inmates on circuit/safe/cantón/libertad + optional corrupt police on track)
     state.players.forEach((p) => {
       p.tokens.forEach((tok) => {
         if (
@@ -1064,17 +995,42 @@ export class LecumberriCanvasRenderer {
           return;
         }
         if (this.captureAnims.some((ca) => ca.tokenId === tok.id)) return;
-        const gp = getTokenGridPoint(p.seatIndex, tok.tokenNumber, tok.stepsWalked, tok.altLane);
+
+        if (!tok.isPolice && tok.prisonState === 'ENCARCELADO') {
+          const pose = getCourtyardPrisonerPose(p.seatIndex, tok.tokenNumber, this.time);
+          const spt = geometricToScreen(pose.geomYX.y, pose.geomYX.x);
+          const depthScale = (0.72 + (pose.geomYX.y / 16) * 0.24) * 0.88;
+          renderList.push({
+            sx: spt.x,
+            sy: spt.y,
+            sortY: spt.y,
+            color: p.color,
+            seatIndex: p.seatIndex,
+            scale: depthScale,
+            highlighted: isHumanSelect && movableIds.has(tok.id),
+            selected: state.selectedTokenId === tok.id,
+            isTower: false,
+            isPolice: false,
+            facingDir: pose.facingDir,
+            ambientPose: pose.pose,
+            stridePhase: pose.stridePhase,
+          });
+          return;
+        }
+
+        const gp = getTokenGridPoint(
+          p.seatIndex,
+          tok.tokenNumber,
+          tok.stepsWalked,
+          tok.altLane,
+          Boolean(tok.isPolice)
+        );
         const key = `${gp.y.toFixed(2)}_${gp.x.toFixed(2)}`;
         const arr = tileBuckets.get(key) || [];
         arr.push({ token: tok, seatIndex: p.seatIndex, color: p.color });
         tileBuckets.set(key, arr);
       });
     });
-
-    const movableIds = new Set(state.legalMoves.map((m) => m.tokenId));
-    const isHumanSelect =
-      state.phase === 'SELECT_MOVE' && !state.players[state.currentPlayerIdx]?.isAI;
 
     const offsets: Array<[number, number]> = [
       [-6, -3],
@@ -1083,82 +1039,150 @@ export class LecumberriCanvasRenderer {
       [6, 3],
     ];
 
-    const renderList: Array<{
-      sx: number;
-      sy: number;
-      sortY: number;
-      color: PlayerColor;
-      scale: number;
-      highlighted: boolean;
-      selected: boolean;
-      isTower: boolean;
-    }> = [];
-
     tileBuckets.forEach((items) => {
-      const isTrackTower =
-        items.length === 2 &&
-        items[0].token.location === 'TRACK' &&
-        items[1].token.location === 'TRACK' &&
-        items[0].token.ownerIndex === items[1].token.ownerIndex;
+      const inmateOnTrack = items.filter(
+        (it) => !it.token.isPolice && it.token.location === 'TRACK'
+      );
+      const trackOwners = new Map<number, number>();
+      inmateOnTrack.forEach((it) => {
+        trackOwners.set(it.token.ownerIndex, (trackOwners.get(it.token.ownerIndex) ?? 0) + 1);
+      });
 
       items.forEach((item, idx) => {
         const gp = getTokenGridPoint(
           item.seatIndex,
           item.token.tokenNumber,
           item.token.stepsWalked,
-          item.token.altLane
+          item.token.altLane,
+          Boolean(item.token.isPolice)
         );
         const spt = gridToScreen(gp.y, gp.x);
         const [ox, oy] = items.length > 1 ? offsets[idx % 4] : [0, 0];
         const depthScale = 0.72 + (gp.y / 16) * 0.24;
+        const isTower =
+          !item.token.isPolice &&
+          item.token.location === 'TRACK' &&
+          (trackOwners.get(item.token.ownerIndex) ?? 0) >= 2;
         renderList.push({
           sx: spt.x + ox,
           sy: spt.y + oy,
           sortY: spt.y + oy,
           color: item.color,
+          seatIndex: item.seatIndex,
           scale: (items.length > 1 ? 0.85 : 1) * depthScale,
           highlighted: isHumanSelect && movableIds.has(item.token.id),
           selected: state.selectedTokenId === item.token.id,
-          isTower: isTrackTower,
+          isTower,
+          isPolice: Boolean(item.token.isPolice),
+          facingDir: getPrisonerFacingDirection(item.seatIndex),
         });
       });
     });
 
     renderList.sort((a, b) => a.sortY - b.sortY);
     for (const item of renderList) {
-      this.drawInmatePawn(
-        ctx,
-        item.sx,
-        item.sy,
-        0,
-        item.color,
-        item.scale,
-        item.highlighted,
-        item.selected,
-        item.isTower
-      );
+      if (item.isPolice) {
+        drawPolicePawn(
+          ctx,
+          item.sx,
+          item.sy,
+          0,
+          item.color,
+          item.scale,
+          item.highlighted,
+          item.selected,
+          item.facingDir,
+          this.time
+        );
+      } else {
+        drawInmatePawn(
+          ctx,
+          item.sx,
+          item.sy,
+          0,
+          item.color,
+          item.scale,
+          item.highlighted,
+          item.selected,
+          item.isTower,
+          item.facingDir,
+          this.time,
+          item.ambientPose,
+          item.stridePhase ?? 0
+        );
+      }
     }
 
     // Hopping token(s)
     if (this.hopAnim) {
       const h = this.hopAnim;
       const idx0 = Math.floor(h.progress);
-      const idx1 = Math.min(h.pathPointsYX.length - 1, idx0 + 1);
+      const idx1 = Math.min(h.pathGeomPointsYX.length - 1, idx0 + 1);
       const frac = h.progress - idx0;
-      const gp0 = h.pathPointsYX[idx0];
-      const gp1 = h.pathPointsYX[idx1];
-      const p0 = gridToScreen(gp0.y, gp0.x);
-      const p1 = gridToScreen(gp1.y, gp1.x);
+      const gp0 = h.pathGeomPointsYX[idx0];
+      const gp1 = h.pathGeomPointsYX[idx1];
+      const p0 = geometricToScreen(gp0.y, gp0.x);
+      const p1 = geometricToScreen(gp1.y, gp1.x);
       const ix = p0.x + (p1.x - p0.x) * frac;
       const iy = p0.y + (p1.y - p0.y) * frac;
       const lift = Math.sin(frac * Math.PI) * 20;
       const avgY = gp0.y + (gp1.y - gp0.y) * frac;
       const depthScale = 0.72 + (avgY / 16) * 0.24;
-      if (h.partnerTokenId) {
-        this.drawInmatePawn(ctx, ix - 5, iy - 2, lift, h.color, depthScale * 0.92, false, true, true);
-        this.drawInmatePawn(ctx, ix + 5, iy + 2, lift, h.color, depthScale * 0.92, false, true, true);
+      const facing = getPrisonerFacingDirection(h.seatIndex);
+      if (h.isPolice) {
+        drawPolicePawn(
+          ctx,
+          ix,
+          iy,
+          lift,
+          h.color,
+          depthScale * 1.06,
+          false,
+          true,
+          facing,
+          this.time
+        );
+      } else if (h.partnerTokenId) {
+        drawInmatePawn(
+          ctx,
+          ix - 5,
+          iy - 2,
+          lift,
+          h.color,
+          depthScale * 0.92,
+          false,
+          true,
+          true,
+          facing,
+          this.time
+        );
+        drawInmatePawn(
+          ctx,
+          ix + 5,
+          iy + 2,
+          lift,
+          h.color,
+          depthScale * 0.92,
+          false,
+          true,
+          true,
+          facing,
+          this.time
+        );
       } else {
-        this.drawInmatePawn(ctx, ix, iy, lift, h.color, depthScale * 1.06, false, true, false);
+        drawInmatePawn(
+          ctx,
+          ix,
+          iy,
+          lift,
+          h.color,
+          depthScale * 1.06,
+          false,
+          true,
+          false,
+          facing,
+          this.time
+        );
       }
     }
 
@@ -1168,129 +1192,12 @@ export class LecumberriCanvasRenderer {
       const ix = ca.startX + (ca.endX - ca.startX) * t;
       const iy = ca.startY + (ca.endY - ca.startY) * t;
       const lift = Math.sin(t * Math.PI) * 65;
-      this.drawInmatePawn(ctx, ix, iy, lift, ca.color, 0.8, false, false, false);
+      if (ca.isPolice) {
+        drawPolicePawn(ctx, ix, iy, lift, ca.color, 0.85, false, false, 1, this.time);
+      } else {
+        drawInmatePawn(ctx, ix, iy, lift, ca.color, 0.8, false, false, false, 1, this.time);
+      }
     }
-  }
-
-  private drawInmatePawn(
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    liftZ: number,
-    color: PlayerColor,
-    scale: number,
-    highlighted: boolean,
-    selected: boolean,
-    isTower: boolean
-  ) {
-    const pal = COLOR_PALETTE[color];
-    ctx.save();
-
-    // Ground ellipse shadow
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.58)';
-    ctx.beginPath();
-    ctx.ellipse(x + 1.5, y + 2, 11 * scale, 5.5 * scale, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    const drawY = y - liftZ;
-
-    // Tower fortification ring
-    if (isTower) {
-      ctx.strokeStyle = pal.hex;
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.ellipse(x, drawY + 2, 12.5 * scale, 6.2 * scale, 0, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-
-    // Highlight / selection halo
-    if (highlighted || selected) {
-      const pulse = selected ? 1 : 0.55 + 0.45 * Math.sin(this.time * 7);
-      ctx.strokeStyle = selected ? '#F8FAFC' : '#38BDF8';
-      ctx.globalAlpha = pulse;
-      ctx.lineWidth = selected ? 2.6 : 2;
-      ctx.beginPath();
-      ctx.ellipse(x, drawY + 1, 14 * scale, 7.5 * scale, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.globalAlpha = 1;
-    }
-
-    // Team pedestal base with chamfer highlight
-    ctx.fillStyle = pal.darkHex;
-    ctx.beginPath();
-    ctx.ellipse(x, drawY + 1.8, 10.5 * scale, 5.2 * scale, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = pal.hex;
-    ctx.beginPath();
-    ctx.ellipse(x, drawY - 0.5, 9.8 * scale, 4.7 * scale, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-    ctx.lineWidth = 0.8;
-    ctx.stroke();
-
-    // Sculpted shoulders silhouette + volumetric cylindrical striped uniform
-    const bodyW = 11.4 * scale;
-    const bodyH = 15.6 * scale;
-    const bx = x - bodyW / 2;
-    const by = drawY - bodyH - 1;
-
-    ctx.fillStyle = '#CBD5E1';
-    ctx.strokeStyle = '#0F172A';
-    ctx.lineWidth = 1.1;
-    ctx.beginPath();
-    ctx.roundRect(bx - 1.8 * scale, by + 2.2 * scale, bodyW + 3.6 * scale, 8.5 * scale, 3 * scale);
-    ctx.fill();
-    ctx.stroke();
-
-    const torsoGrad = ctx.createLinearGradient(bx, by, bx + bodyW, by);
-    torsoGrad.addColorStop(0, '#F8FAFC');
-    torsoGrad.addColorStop(0.58, '#CBD5E1');
-    torsoGrad.addColorStop(1, '#94A3B8');
-    ctx.fillStyle = torsoGrad;
-    ctx.beginPath();
-    ctx.roundRect(bx, by, bodyW, bodyH, 3 * scale);
-    ctx.fill();
-
-    ctx.fillStyle = '#0F172A';
-    for (let sy = 2.5; sy < bodyH - 2.5; sy += 4.2 * scale) {
-      ctx.fillRect(bx + 1, by + sy, bodyW - 2, 1.8 * scale);
-    }
-    ctx.fillStyle = pal.hex;
-    ctx.fillRect(x - 2.2 * scale, by + 3.2 * scale, 4.4 * scale, 2.3 * scale);
-
-    ctx.strokeStyle = '#0F172A';
-    ctx.lineWidth = 1.2;
-    ctx.strokeRect(bx, by, bodyW, bodyH);
-
-    // Shaded prisoner head + team cap & brim
-    const headY = by - 4.6 * scale;
-    const headGrad = ctx.createRadialGradient(
-      x - 1.3 * scale,
-      headY - 1.3 * scale,
-      0.8,
-      x,
-      headY,
-      5.2 * scale
-    );
-    headGrad.addColorStop(0, '#F4D1B8');
-    headGrad.addColorStop(1, '#C59170');
-    ctx.fillStyle = headGrad;
-    ctx.beginPath();
-    ctx.arc(x, headY, 4.9 * scale, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = pal.hex;
-    ctx.beginPath();
-    ctx.arc(x, headY - 1.2 * scale, 5.1 * scale, Math.PI, Math.PI * 2);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = pal.darkHex;
-    ctx.fillRect(x - 4.4 * scale, headY - 1.8 * scale, 8.8 * scale, 1.5 * scale);
-
-    ctx.restore();
   }
 
   private drawAmbientMotes(ctx: CanvasRenderingContext2D) {
@@ -1351,14 +1258,14 @@ export class LecumberriCanvasRenderer {
     const sy = normY * INTERFACE_H;
 
     // 1. Central watchtower tap to roll
-    if (state.phase === 'AWAIT_ROLL' && !state.players[state.currentPlayerIdx]?.isAI) {
+    if (state.phase === 'ESPERANDO_TIRADA' && !state.players[state.currentPlayerIdx]?.isAI) {
       const wt = gridToScreen(7.5, 7.5);
-      if (Math.hypot(sx - wt.x, sy - (wt.y - 16)) <= 48) {
+      if (Math.hypot(sx - wt.x, sy - (wt.y - 16)) <= 36) {
         return { type: 'WATCHTOWER' };
       }
     }
 
-    if (state.phase !== 'SELECT_MOVE') return null;
+    if (state.phase !== 'SELECCIONANDO_REO') return null;
     const current = state.players[state.currentPlayerIdx];
     if (!current || current.isAI) return null;
 
@@ -1370,26 +1277,47 @@ export class LecumberriCanvasRenderer {
     for (const m of candidateMoves) {
       const tok = current.tokens.find((t) => t.id === m.tokenId);
       if (!tok) continue;
-      const spt = getTokenWorldPoint(current.seatIndex, tok.tokenNumber, m.toSteps, 0, m.toAltLane);
+      const spt = getTokenWorldPoint(
+        current.seatIndex,
+        tok.tokenNumber,
+        m.toSteps,
+        0,
+        m.toAltLane,
+        Boolean(tok.isPolice)
+      );
       if (Math.hypot(sx - spt.x, sy - spt.y) <= 22) {
         return { type: 'DEST_MOVE', move: m };
       }
     }
 
-    // 3. Movable inmate figurines
+    // 3. Movable figurines (reads live courtyard ambient pose for unreleased inmates)
     const movableIds = new Set(state.legalMoves.map((m) => m.tokenId));
+    let closestTokenId: string | null = null;
+    let closestDist = 24;
     for (const tok of current.tokens) {
       if (!movableIds.has(tok.id)) continue;
-      const spt = getTokenWorldPoint(
-        current.seatIndex,
-        tok.tokenNumber,
-        tok.stepsWalked,
-        0,
-        tok.altLane
-      );
-      if (Math.hypot(sx - spt.x, sy - (spt.y - 10)) <= 24) {
-        return { type: 'TOKEN', tokenId: tok.id };
+      const spt =
+        !tok.isPolice && tok.prisonState === 'ENCARCELADO'
+          ? (() => {
+              const pose = getCourtyardPrisonerPose(current.seatIndex, tok.tokenNumber, this.time);
+              return geometricToScreen(pose.geomYX.y, pose.geomYX.x);
+            })()
+          : getTokenWorldPoint(
+              current.seatIndex,
+              tok.tokenNumber,
+              tok.stepsWalked,
+              0,
+              tok.altLane,
+              Boolean(tok.isPolice)
+            );
+      const d = Math.hypot(sx - spt.x, sy - (spt.y - 10));
+      if (d <= closestDist) {
+        closestDist = d;
+        closestTokenId = tok.id;
       }
+    }
+    if (closestTokenId) {
+      return { type: 'TOKEN', tokenId: closestTokenId };
     }
 
     // 4. Inverse homography grid fallback in strict (Y, X)
@@ -1401,7 +1329,8 @@ export class LecumberriCanvasRenderer {
         current.seatIndex,
         tok.tokenNumber,
         m.toSteps,
-        m.toAltLane
+        m.toAltLane,
+        Boolean(tok.isPolice)
       );
       if (Math.hypot(clickedGeom.y - (destGrid.y + 0.5), clickedGeom.x - (destGrid.x + 0.5)) <= 0.75) {
         return { type: 'DEST_MOVE', move: m };
