@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="96" fill="#0D1014"/>
+  <rect x="28" y="28" width="456" height="456" rx="76" stroke="#2C3440" stroke-width="8"/>
+  <!-- Iron cell bars -->
+  <line x1="116" y1="64" x2="116" y2="448" stroke="#1F252E" stroke-width="14" stroke-linecap="round"/>
+  <line x1="186" y1="64" x2="186" y2="448" stroke="#1F252E" stroke-width="14" stroke-linecap="round"/>
+  <line x1="326" y1="64" x2="326" y2="448" stroke="#1F252E" stroke-width="14" stroke-linecap="round"/>
+  <line x1="396" y1="64" x2="396" y2="448" stroke="#1F252E" stroke-width="14" stroke-linecap="round"/>
+  <!-- Copper diamond courtyard emblem -->
+  <path d="M256 78L434 256L256 434L78 256L256 78Z" fill="#181D25" stroke="#F97316" stroke-width="14"/>
+  <!-- Bone die -->
+  <rect x="176" y="176" width="160" height="160" rx="28" fill="#F1EDE4" stroke="#0D1014" stroke-width="8"/>
+  <circle cx="216" cy="216" r="13" fill="#0D1014"/>
+  <circle cx="296" cy="216" r="13" fill="#0D1014"/>
+  <circle cx="216" cy="256" r="13" fill="#F97316"/>
+  <circle cx="296" cy="256" r="13" fill="#F97316"/>
+  <circle cx="216" cy="296" r="13" fill="#0D1014"/>
+  <circle cx="296" cy="296" r="13" fill="#0D1014"/>
+</svg>

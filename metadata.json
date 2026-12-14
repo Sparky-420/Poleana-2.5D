@@ -1,0 +1,6 @@
+{
+  "name": "POLEANA: LECUMBERRI",
+  "description": "Remix 2.5D de la Poleana mexicana nacida en el Palacio Negro de Lecumberri. Juego de mesa táctico offline para móvil y escritorio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

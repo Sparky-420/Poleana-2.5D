@@ -1,0 +1,90 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Barlow Condensed', system-ui, sans-serif;
+    --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #090D13;
+    color: #F1EDE4;
+    font-family: var(--font-sans);
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.touch-board {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.safe-top {
+  padding-top: max(env(safe-area-inset-top), 0.35rem);
+}
+
+.safe-bottom {
+  padding-bottom: max(env(safe-area-inset-bottom), 0.35rem);
+}
+
+.safe-x {
+  padding-left: max(env(safe-area-inset-left), 0.4rem);
+  padding-right: max(env(safe-area-inset-right), 0.4rem);
+}
+
+@keyframes dice-tumble-a {
+  0% { transform: rotate(-10deg) translateY(0) scale(1); }
+  25% { transform: rotate(16deg) translateY(-5px) scale(1.07); }
+  50% { transform: rotate(-18deg) translateY(2px) scale(0.96); }
+  75% { transform: rotate(12deg) translateY(-3px) scale(1.04); }
+  100% { transform: rotate(-8deg) translateY(0) scale(1); }
+}
+
+@keyframes dice-tumble-b {
+  0% { transform: rotate(10deg) translateY(0) scale(1); }
+  25% { transform: rotate(-16deg) translateY(-3px) scale(1.05); }
+  50% { transform: rotate(18deg) translateY(2px) scale(0.95); }
+  75% { transform: rotate(-12deg) translateY(-5px) scale(1.07); }
+  100% { transform: rotate(8deg) translateY(0) scale(1); }
+}
+
+.animate-dice-a {
+  animation: dice-tumble-a 0.3s ease-in-out infinite;
+}
+
+.animate-dice-b {
+  animation: dice-tumble-b 0.3s ease-in-out infinite;
+}
+
+.slim-scroll::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+.slim-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.slim-scroll::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.45);
+  border-radius: 9999px;
+}
