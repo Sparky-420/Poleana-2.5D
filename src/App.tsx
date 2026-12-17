@@ -40,11 +40,21 @@ export default function App() {
       const next = {
         ...prev,
         preferredDifficulty: setup.difficulty,
+        preferredCorruptPolice: Boolean(setup.corruptPoliceEnabled),
       };
       saveCareerStats(next);
       return next;
     });
     setActiveSetup(setup);
+  }, []);
+
+  const handleCorruptPoliceChange = useCallback((enabled: boolean) => {
+    setActiveSetup((prev) => (prev ? { ...prev, corruptPoliceEnabled: enabled } : prev));
+    setStats((prev) => {
+      const next = { ...prev, preferredCorruptPolice: enabled };
+      saveCareerStats(next);
+      return next;
+    });
   }, []);
 
   const handleRecordResult = useCallback(
@@ -70,6 +80,7 @@ export default function App() {
           onToggleMute={handleToggleMute}
           onOpenRules={() => setRulesOpen(true)}
           onExitToTitle={() => setActiveSetup(null)}
+          onCorruptPoliceChange={handleCorruptPoliceChange}
           onRecordResult={handleRecordResult}
         />
       ) : (

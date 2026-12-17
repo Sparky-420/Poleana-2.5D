@@ -37,7 +37,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   const [difficulty, setDifficulty] = useState<AIDifficulty>(
     stats.preferredDifficulty || 'tactico'
   );
-  const [corruptPoliceEnabled, setCorruptPoliceEnabled] = useState(false);
+  const [corruptPoliceEnabled, setCorruptPoliceEnabled] = useState(
+    Boolean(stats.preferredCorruptPolice)
+  );
   const [seats, setSeats] = useState([
     { isAI: false, name: 'Lucía' },
     { isAI: true, name: 'Mateo' },
@@ -249,26 +251,20 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             <div className="mt-2.5 flex items-center justify-between gap-3 rounded-lg border border-[#243244] bg-[#0B111A]/85 px-3 py-2">
               <div className="min-w-0">
                 <div className="text-xs font-bold text-[#F1EDE4]">{s.corruptPoliceToggle}</div>
-                <div className="truncate text-[11px] text-[#9AA3B0]">{s.corruptPoliceDesc}</div>
+                <div className="text-[11px] leading-snug text-[#9AA3B0]">{s.corruptPoliceDesc}</div>
               </div>
               <button
                 type="button"
                 role="switch"
                 aria-checked={corruptPoliceEnabled}
                 onClick={() => setCorruptPoliceEnabled((v) => !v)}
-                className={`min-h-[34px] shrink-0 rounded-md border px-3 text-xs font-bold transition-colors cursor-pointer ${
+                className={`min-h-[34px] shrink-0 rounded-md border px-3 text-xs font-bold tracking-wide transition-colors cursor-pointer ${
                   corruptPoliceEnabled
                     ? 'border-[#F59E0B] bg-[#F59E0B]/20 text-[#FDE68A]'
                     : 'border-[#2C3A4E] bg-[#141D2B] text-[#9AA3B0] hover:text-[#F1EDE4]'
                 }`}
               >
-                {corruptPoliceEnabled
-                  ? lang === 'es'
-                    ? 'Activado'
-                    : 'On'
-                  : lang === 'es'
-                    ? 'Desactivado'
-                    : 'Off'}
+                {corruptPoliceEnabled ? s.corruptPoliceOn : s.corruptPoliceOff}
               </button>
             </div>
 

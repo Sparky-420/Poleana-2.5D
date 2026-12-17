@@ -83,7 +83,8 @@ export interface LegalMoveOption {
     | 'ADVANCE'
     | 'ADVANCE_TOWER'
     | 'ENTER_ALT_LANE'
-    | 'CAPTURE_BONUS_10';
+    | 'CAPTURE_BONUS_10'
+    | 'POLICE_ARREST';
   diceUsed: number[];
   steps: number;
   fromSteps: number;
@@ -149,6 +150,7 @@ export interface CareerStats {
   language: Language;
   muted: boolean;
   preferredDifficulty: AIDifficulty;
+  preferredCorruptPolice: boolean;
 }
 
 export interface MatchSetup {

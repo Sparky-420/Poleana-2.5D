@@ -78,12 +78,12 @@ export const RulesModal: React.FC<RulesModalProps> = ({ open, lang, onClose }) =
 
           <section className="space-y-1.5">
             <h3 className="font-display text-lg font-bold text-[#F59E0B]">
-              {isEs ? '5. Policías Corruptos (Modalidad Opcional)' : '5. Corrupt Police (Optional Mode)'}
+              {isEs ? '5. Policías Corruptos (ACTIVADOS / DESACTIVADOS)' : '5. Corrupt Police (ENABLED / DISABLED)'}
             </h3>
             <p>
               {isEs
-                ? 'Desactivada por defecto. Si la activas antes de iniciar, cada equipo despliega 1 policía especial en su casilla 3 de color. Patrulla el circuito exterior consumiendo dados y, tanto al realizar una captura legal como al ser capturado, regresa directamente a su propia casilla 3 (no cuenta para la meta de los 4 prisioneros).'
-                : 'Disabled by default. When enabled before match start, each squad deploys 1 special officer on its colored 3 tile. It patrols the outer circuit using rolled dice, and both after making a legal capture and when captured returns directly to its own colored 3 tile (it does not count toward the 4-inmate victory).'}
+                ? 'Controlado por el botón «Policías corruptos: ACTIVADOS / DESACTIVADOS». Cuando está activado, cada equipo mantiene 1 policía en su casilla marcada 3. Tras tirar los dados y respetando Sacar → Pegar → Mover, si un solo dado permite arrestar legalmente a un reo rival en casilla vulnerable (sin torre ni casilla segura), el policía sale de la casilla 3, realiza el arresto devolviendo al reo a su celda y regresa a la casilla 3 consumiendo solo ese dado (sin bono +10 ni dados extra), dejando el otro dado libre para tus reos. Si no hay arresto legal, el policía nunca abandona su casilla 3.'
+                : 'Controlled by the «Corrupt Police: ENABLED / DISABLED» setting. When enabled, each squad keeps 1 officer anchored on its colored 3 tile. After rolling dice and respecting Release → Capture → Move, if a single die allows legally arresting a rival inmate on a vulnerable square (not safe or tower), the officer leaves tile 3, sends the rival back to their Cell, and returns to tile 3 consuming only that 1 die (no +10 bonus or extra roll), leaving the other die available for your inmates. If no legal arrest exists, the officer never leaves tile 3.'}
             </p>
           </section>
         </div>

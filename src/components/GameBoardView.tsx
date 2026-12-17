@@ -9,6 +9,7 @@ import {
   RotateCcw,
   RotateCw,
   ScrollText,
+  Shield,
   Trophy,
   User,
   Volume2,
@@ -20,6 +21,7 @@ import {
   INTERFACE_H,
   INTERFACE_W,
   POLICE_HOME_STEPS,
+  SEAT_GEOMETRIES,
   geometricToLogical,
   getTokenWorldPoint,
   screenToGeometric,
@@ -37,6 +39,7 @@ import {
   getModeLabel,
   resolveDiceRoll,
   rollTwoDice,
+  setCorruptPoliceEnabled,
   validateMoveSelection,
 } from '../game/rulesEngine';
 import { soundEngine } from '../game/soundEngine';
@@ -56,6 +59,7 @@ interface GameBoardViewProps {
   onToggleMute: () => void;
   onOpenRules: () => void;
   onExitToTitle: () => void;
+  onCorruptPoliceChange?: (enabled: boolean) => void;
   onRecordResult: (result: {
     humanWon: boolean;
     mode: GameState['mode'];
@@ -89,6 +93,7 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
   onToggleMute,
   onOpenRules,
   onExitToTitle,
+  onCorruptPoliceChange,
   onRecordResult,
 }) => {
   const s = STRINGS[lang];
@@ -97,6 +102,7 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
   const [gameState, setGameState] = useState<GameState>(() => createInitialGameState(setup));
   const [paused, setPaused] = useState(false);
   const [isAnimatingMove, setIsAnimatingMove] = useState(false);
+  const [resolvingPoliceArrest, setResolvingPoliceArrest] = useState(false);
   const [showCoordinates, setShowCoordinates] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem('poleana_show_coords') !== '0';
@@ -273,6 +279,97 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
       setGameState(resolution.nextState);
       setIsAnimatingMove(true);
 
+      const pendingCaptures = resolution.capturedTokens.map((cap) => {
+        const victimToken = state.players[cap.ownerIndex].tokens.find(
+          (t) => t.id === cap.tokenId
+        );
+        return {
+          tokenId: cap.tokenId,
+          isPolice: cap.isPolice,
+          seatIndex: cap.seatIndex,
+          tokenNumber: victimToken?.tokenNumber ?? 0,
+          color: cap.color,
+          fromSteps: cap.fromSteps,
+        };
+      });
+
+      if (resolution.movedToken.isPolice) {
+        setResolvingPoliceArrest(true);
+        soundEngine.playStepHop(0);
+        const policeFromTrack =
+          resolution.movedToken.fromTrackIndex ??
+          SEAT_GEOMETRIES[resolution.movedToken.seatIndex].colored3Index;
+
+        renderer.startPoliceIntervention({
+          tokenId: resolution.movedToken.tokenId,
+          seatIndex: resolution.movedToken.seatIndex,
+          tokenNumber: movedTokenNumber,
+          color: resolution.movedToken.color,
+          fromTrackIndex: policeFromTrack,
+          stepsCount: resolution.movedToken.stepsCount,
+          pendingCaptures,
+          onStep: (idx) => soundEngine.playStepHop(idx),
+          onArrestImpact: () => {
+            soundEngine.playCaptureGolpe();
+            setGameState((curr) => enterCaptureResolution(curr));
+            const arrestPt = getTokenWorldPoint(
+              resolution.movedToken.seatIndex,
+              movedTokenNumber,
+              resolution.movedToken.toSteps,
+              0,
+              null,
+              true
+            );
+            resolution.capturedTokens.forEach((cap, capIdx) => {
+              const victimToken = state.players[cap.ownerIndex].tokens.find(
+                (t) => t.id === cap.tokenId
+              );
+              const endPt = getTokenWorldPoint(
+                cap.seatIndex,
+                victimToken?.tokenNumber ?? 0,
+                cap.isPolice ? POLICE_HOME_STEPS : -1,
+                0,
+                null,
+                Boolean(cap.isPolice)
+              );
+              renderer.triggerCaptureFeedback(
+                arrestPt.x,
+                arrestPt.y,
+                capIdx === 0 ? s.arrestBadge : '',
+                COLOR_PALETTE[resolution.movedToken.color].hex,
+                {
+                  tokenId: cap.tokenId,
+                  isPolice: cap.isPolice,
+                  color: cap.color,
+                  startX: arrestPt.x,
+                  startY: arrestPt.y,
+                  endX: endPt.x,
+                  endY: endPt.y,
+                }
+              );
+            });
+          },
+          onComplete: () => {
+            setIsAnimatingMove(false);
+            setResolvingPoliceArrest(false);
+            if (
+              resolution.nextState.phase !== 'PARTIDA_TERMINADA' &&
+              resolution.nextState.remainingDice.length === 0 &&
+              !resolution.nextState.pendingBonusRoll
+            ) {
+              setGameState((curr) => enterFinalizingTurn(curr));
+              scheduleTimeout(() => {
+                setGameState((curr) => advanceAfterAnimation(curr));
+              }, 160);
+              return;
+            }
+            setGameState((curr) => advanceAfterAnimation(curr));
+          },
+        });
+        return;
+      }
+
+      setResolvingPoliceArrest(false);
       if (resolution.movedToken.isEscape) {
         soundEngine.playCellBreakout();
       } else {
@@ -294,6 +391,7 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
         fromAltLane,
         toAltLane: resolution.movedToken.toAltLane,
         isEscape: resolution.movedToken.isEscape,
+        pendingCaptures,
         onStep: (idx) => soundEngine.playStepHop(idx),
         onComplete: () => {
           setIsAnimatingMove(false);
@@ -308,51 +406,34 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
 
           if (resolution.capturedTokens.length > 0) {
             soundEngine.playCaptureGolpe();
-            const firstVictim = resolution.capturedTokens[0];
-            const victimToken = state.players[firstVictim.ownerIndex].tokens.find(
-              (t) => t.id === firstVictim.tokenId
-            );
-            const endPt = getTokenWorldPoint(
-              firstVictim.seatIndex,
-              victimToken?.tokenNumber ?? 0,
-              firstVictim.isPolice ? POLICE_HOME_STEPS : -1,
-              0,
-              null,
-              Boolean(firstVictim.isPolice)
-            );
-            renderer.triggerCaptureFeedback(
-              destPt.x,
-              destPt.y,
-              `${s.captureBadge} +10`,
-              COLOR_PALETTE[resolution.movedToken.color].hex,
-              {
-                tokenId: firstVictim.tokenId,
-                isPolice: firstVictim.isPolice,
-                color: firstVictim.color,
-                startX: destPt.x,
-                startY: destPt.y,
-                endX: endPt.x,
-                endY: endPt.y,
-              }
-            );
-            if (resolution.movedToken.isPolice && resolution.movedToken.returnedToColored3) {
-              const policeHomePt = getTokenWorldPoint(
-                resolution.movedToken.seatIndex,
-                movedTokenNumber,
-                POLICE_HOME_STEPS,
+            resolution.capturedTokens.forEach((cap, capIdx) => {
+              const victimToken = state.players[cap.ownerIndex].tokens.find(
+                (t) => t.id === cap.tokenId
+              );
+              const endPt = getTokenWorldPoint(
+                cap.seatIndex,
+                victimToken?.tokenNumber ?? 0,
+                cap.isPolice ? POLICE_HOME_STEPS : -1,
                 0,
                 null,
-                true
+                Boolean(cap.isPolice)
               );
-              renderer.triggerPoliceReturn({
-                tokenId: resolution.movedToken.tokenId,
-                color: resolution.movedToken.color,
-                startX: destPt.x,
-                startY: destPt.y,
-                endX: policeHomePt.x,
-                endY: policeHomePt.y,
-              });
-            }
+              renderer.triggerCaptureFeedback(
+                destPt.x,
+                destPt.y,
+                capIdx === 0 ? `${s.captureBadge} +10` : '',
+                COLOR_PALETTE[resolution.movedToken.color].hex,
+                {
+                  tokenId: cap.tokenId,
+                  isPolice: cap.isPolice,
+                  color: cap.color,
+                  startX: destPt.x,
+                  startY: destPt.y,
+                  endX: endPt.x,
+                  endY: endPt.y,
+                }
+              );
+            });
             setGameState((curr) => enterCaptureResolution(curr));
             scheduleTimeout(() => {
               setGameState((curr) => advanceAfterAnimation(curr));
@@ -381,7 +462,7 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
         },
       });
     },
-    [s.captureBadge, s.libertadBadge, scheduleTimeout]
+    [s.arrestBadge, s.captureBadge, s.libertadBadge, scheduleTimeout]
   );
 
   const handleRollDice = useCallback(() => {
@@ -465,6 +546,32 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
     executeMove,
   ]);
 
+  // Automatic execution when a single unambiguous corrupt-police arrest is the sole legal play
+  useEffect(() => {
+    if (paused || isAnimatingMove) return;
+    if (gameState.phase !== 'SELECCIONANDO_REO') return;
+    const current = gameState.players[gameState.currentPlayerIdx];
+    if (!current || current.isAI) return;
+    if (gameState.legalMoves.length === 1 && gameState.legalMoves[0].isPoliceMove) {
+      const id = scheduleTimeout(() => {
+        const latest = gameStateRef.current;
+        if (pausedRef.current || latest.phase !== 'SELECCIONANDO_REO') return;
+        if (latest.legalMoves.length === 1 && latest.legalMoves[0].isPoliceMove) {
+          executeMove(latest.legalMoves[0]);
+        }
+      }, 280);
+      return () => window.clearTimeout(id);
+    }
+  }, [
+    gameState.phase,
+    gameState.currentPlayerIdx,
+    gameState.legalMoves,
+    paused,
+    isAnimatingMove,
+    scheduleTimeout,
+    executeMove,
+  ]);
+
   // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -493,13 +600,30 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleRollDice, executeMove]);
 
+  const handleToggleCorruptPolice = useCallback(() => {
+    if (isAnimatingMove) return;
+    const curr = gameStateRef.current;
+    if (curr.phase === 'PARTIDA_TERMINADA') return;
+    const nextEnabled = !curr.corruptPoliceEnabled;
+    rendererRef.current?.clearPoliceVisuals();
+    setResolvingPoliceArrest(false);
+    setGameState((prev) => setCorruptPoliceEnabled(prev, nextEnabled));
+    onCorruptPoliceChange?.(nextEnabled);
+  }, [isAnimatingMove, onCorruptPoliceChange]);
+
   const handleRestart = () => {
     clearAllTimers();
     victoryRecordedRef.current = false;
     setIsAnimatingMove(false);
+    setResolvingPoliceArrest(false);
     rendererRef.current = new LecumberriCanvasRenderer();
     setPaused(false);
-    setGameState(createInitialGameState(setup));
+    setGameState(
+      createInitialGameState({
+        ...setup,
+        corruptPoliceEnabled: gameStateRef.current.corruptPoliceEnabled,
+      })
+    );
   };
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -606,7 +730,7 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
       case 'ANIMANDO_MOVIMIENTO':
         return s.animatingLabel;
       case 'RESOLVIENDO_CAPTURA':
-        return s.resolvingCapture;
+        return resolvingPoliceArrest ? s.resolvingArrest : s.resolvingCapture;
       case 'FINALIZANDO_TURNO':
         return s.finalizingTurn;
       case 'PARTIDA_TERMINADA':
@@ -651,10 +775,11 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
     } else if (m.kind === 'CAPTURE_BONUS_10') {
       action = `${shortId} · ${s.bonus10Label}`;
     } else if (m.isPoliceMove) {
-      action = `${shortId} · ${s.policePatrolLabel} +${m.steps}`;
+      action = `${shortId} · ${s.policePatrolLabel} (+${m.steps})`;
     } else {
       action = `${shortId} · +${m.steps}`;
     }
+    if (m.isPoliceMove && m.willCaptureTokenIds.length > 0) return `${action} · ${s.arrestBadge}`;
     if (m.willCaptureTokenIds.length > 0) return `${action} · ${s.captureBadge}`;
     if (m.willReachLibertad) return `${action} · ${s.libertadBadge}`;
     return action;
@@ -950,6 +1075,29 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
                   {currentPlayer.isAI ? s.bot : s.human}
                 </span>
               </div>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={gameState.corruptPoliceEnabled}
+                disabled={isAnimatingMove}
+                onClick={handleToggleCorruptPolice}
+                className={`mt-1.5 flex w-full items-center justify-between gap-1.5 rounded-md border px-2 py-1 text-[10px] font-bold transition-colors ${
+                  isAnimatingMove ? 'opacity-60 cursor-default' : 'cursor-pointer'
+                } ${
+                  gameState.corruptPoliceEnabled
+                    ? 'border-[#F59E0B]/70 bg-[#F59E0B]/15 text-[#FDE68A]'
+                    : 'border-[#243244] bg-[#090F18] text-[#9AA3B0] hover:border-[#38BDF8]'
+                }`}
+              >
+                <span className="flex items-center gap-1 truncate">
+                  <Shield className="w-3 h-3 shrink-0" />
+                  <span className="truncate">{s.corruptPoliceToggle}</span>
+                </span>
+                <span className="shrink-0">
+                  {gameState.corruptPoliceEnabled ? s.corruptPoliceOn : s.corruptPoliceOff}
+                </span>
+              </button>
             </div>
 
             {/* 4 Squads Stacked Vertically */}
@@ -1348,6 +1496,28 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
               >
                 <Play className="w-4 h-4 fill-current" />
                 <span>{s.resume}</span>
+              </button>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={gameState.corruptPoliceEnabled}
+                disabled={isAnimatingMove}
+                onClick={handleToggleCorruptPolice}
+                className={`min-h-[48px] w-full flex items-center justify-between gap-2 rounded-lg border px-3.5 text-xs font-bold transition-colors ${
+                  isAnimatingMove ? 'opacity-60 cursor-default' : 'cursor-pointer'
+                } ${
+                  gameState.corruptPoliceEnabled
+                    ? 'border-[#F59E0B] bg-[#F59E0B]/18 text-[#FDE68A]'
+                    : 'border-[#2C3A4E] bg-[#182232] text-[#CBD5E1] hover:border-[#38BDF8]'
+                }`}
+              >
+                <span className="flex items-center gap-2">
+                  <Shield className="w-4 h-4 shrink-0" />
+                  <span>{s.corruptPoliceToggle}</span>
+                </span>
+                <span>
+                  {gameState.corruptPoliceEnabled ? s.corruptPoliceOn : s.corruptPoliceOff}
+                </span>
               </button>
               <button
                 type="button"

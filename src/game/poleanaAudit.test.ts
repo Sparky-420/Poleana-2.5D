@@ -49,6 +49,7 @@ import {
   getModeLabel,
   getNextActivePlayerIdx,
   resolveDiceRoll,
+  setCorruptPoliceEnabled,
   validateMoveSelection,
 } from './rulesEngine';
 import { getStartingPlayerIdx, shouldIncrementTurnRound } from './turnSystem';
@@ -918,8 +919,8 @@ test('Audit 15. Policías Corruptos: casillas 3 reales (Azul/Rojo/Amarillo/Verde
           tokenId: police!.id,
           isPoliceMove: true,
           fromTrackIndex: expected.trackIndex,
-          priorityTier: 'MOVER',
-          kind: 'ADVANCE',
+          priorityTier: 'PEGAR',
+          kind: 'POLICE_ARREST',
           diceUsed: [3],
           steps: 3,
           fromSteps: POLICE_HOME_STEPS,
@@ -928,7 +929,7 @@ test('Audit 15. Policías Corruptos: casillas 3 reales (Azul/Rojo/Amarillo/Verde
           toAltLane: null,
           toCantonSlot: null,
           toCoordYX: getCoordYXForTrackIndex((expected.trackIndex + 3) % 60),
-          willCaptureTokenIds: [],
+          willCaptureTokenIds: ['dummy_victim'],
           willReachLibertad: false,
           willLandSafeShadow: false,
         },
@@ -967,7 +968,7 @@ test('Audit 15. Policías Corruptos: casillas 3 reales (Azul/Rojo/Amarillo/Verde
   }
   assert.equal(policeIds.size, 4);
 
-  // C. Legal capture by a police officer: moves to rival's exact tile, arrests rival, and RETURNS to its own colored '3'
+  // C. Police arrest on vulnerable tile: consumes ONLY 1 die, leaves remaining die for inmates, grants ZERO +10 bonus, returns to colored '3'
   for (const attackerColor of ['blue', 'red', 'yellow', 'green'] as const) {
     const capSetupState = createInitialGameState(enabledSetup);
     const attackerIdx = capSetupState.players.findIndex((pl) => pl.color === attackerColor);
@@ -978,6 +979,13 @@ test('Audit 15. Policías Corruptos: casillas 3 reales (Azul/Rojo/Amarillo/Verde
     const victimTrack = (attackerHome3 + 4) % 60; // Vulnerable tile 4 steps ahead of attacker's '3'
     assert.equal(isTrackIndexSafe(victimTrack), false);
 
+    // Give attacker an inmate on track so remaining die [1] can move it afterwards
+    attacker.tokens[0].prisonState = 'EN_CIRCUITO';
+    attacker.tokens[0].location = 'TRACK';
+    attacker.tokens[0].trackIndex = SEAT_GEOMETRIES[attacker.seatIndex].salidaIndex;
+    attacker.tokens[0].stepsWalked = 0;
+    attacker.tokens[0].logicalCoordYX = getCoordYXForTrackIndex(attacker.tokens[0].trackIndex);
+
     victim.tokens[0].prisonState = 'EN_CIRCUITO';
     victim.tokens[0].location = 'TRACK';
     victim.tokens[0].trackIndex = victimTrack;
@@ -987,17 +995,38 @@ test('Audit 15. Policías Corruptos: casillas 3 reales (Azul/Rojo/Amarillo/Verde
 
     const rollCap = resolveDiceRoll(capSetupState, [4, 1]);
     const policeCapMove = rollCap.nextState.legalMoves.find(
-      (m) => m.isPoliceMove && m.toTrackIndex === victimTrack && m.willCaptureTokenIds.includes(victim.tokens[0].id)
+      (m) =>
+        m.kind === 'POLICE_ARREST' &&
+        m.isPoliceMove &&
+        m.toTrackIndex === victimTrack &&
+        m.willCaptureTokenIds.includes(victim.tokens[0].id)
     );
-    assert.ok(policeCapMove, `Policía ${attackerColor} debe poder capturar en casilla ${victimTrack}`);
+    assert.ok(policeCapMove, `Policía ${attackerColor} debe poder arrestar en casilla ${victimTrack}`);
+    assert.deepEqual(policeCapMove!.diceUsed, [4]);
+    assert.equal(policeCapMove!.priorityTier, 'PEGAR');
+
     const capRes = applyMoveOption(rollCap.nextState, policeCapMove!);
     assert.equal(capRes.capturedTokens.length, 1);
     assert.equal(capRes.movedToken.toSteps, (victimTrack - SEAT_GEOMETRIES[attacker.seatIndex].salidaIndex + 60) % 60);
     assert.equal(capRes.movedToken.returnedToColored3, true);
     assert.equal(capRes.nextState.players[victimIdx].tokens[0].prisonState, 'ENCARCELADO');
     assert.equal(capRes.nextState.players[victimIdx].tokens[0].logicalCoordYX, null);
+    // ZERO +10 bonus and remaining die [1] preserved!
+    assert.deepEqual(capRes.nextState.pendingBonusSteps, []);
+    assert.equal(capRes.nextState.pendingBonusRoll, false);
+    assert.deepEqual(capRes.nextState.remainingDice, [1]);
 
-    // Attacking police must NOT stay on the captured tile; logical & visual state return to its own colored '3'
+    // After arrest animation completes, same player uses remaining die [1] for ordinary inmate
+    const postArrest = advanceAfterAnimation(capRes.nextState);
+    assert.equal(postArrest.currentPlayerIdx, attackerIdx);
+    assert.equal(postArrest.phase, 'SELECCIONANDO_REO');
+    assert.deepEqual(postArrest.remainingDice, [1]);
+    assert.ok(
+      postArrest.legalMoves.some((m) => m.tokenId === attacker.tokens[0].id && m.steps === 1),
+      'El dado sobrante debe quedar disponible para los reos tras arresto policial'
+    );
+
+    // Attacking police remains logically & visually anchored on its own colored '3'
     const returnedAttackerPolice = capRes.nextState.players[attackerIdx].tokens.find((t) => t.isPolice)!;
     assert.equal(returnedAttackerPolice.location, 'TRACK');
     assert.equal(returnedAttackerPolice.prisonState, 'EN_CIRCUITO');
@@ -1023,39 +1052,153 @@ test('Audit 15. Policías Corruptos: casillas 3 reales (Azul/Rojo/Amarillo/Verde
     );
   }
 
-  // D. Police patrol move WITHOUT capture stays on target track tile
-  const patrolState = createInitialGameState(enabledSetup);
-  const patrolRoll = resolveDiceRoll(patrolState, [2, 3]);
-  const patrolMove = patrolRoll.nextState.legalMoves.find((m) => m.isPoliceMove && m.steps === 2)!;
-  const patrolRes = applyMoveOption(patrolRoll.nextState, patrolMove);
-  assert.equal(patrolRes.movedToken.returnedToColored3, false);
-  const movedBluePolice = patrolRes.nextState.players[0].tokens.find((t) => t.isPolice)!;
-  assert.equal(movedBluePolice.trackIndex, 11); // 9 + 2
-  assert.deepEqual(movedBluePolice.logicalCoordYX, getCoordYXForTrackIndex(11));
+  // D. Police NEVER leaves '3' without a legal arrest; respects safe tiles, towers & SACAR->CHINGAR->AVANZAR priority
+  const noArrestState = createInitialGameState(enabledSetup);
+  // Safe tile (6 = X) and tower at vulnerable tile (11 = 9+2) block/protect against police
+  noArrestState.players[1].tokens[0].prisonState = 'EN_CIRCUITO';
+  noArrestState.players[1].tokens[0].location = 'TRACK';
+  noArrestState.players[1].tokens[0].trackIndex = 6; // Safe tile
+  noArrestState.players[1].tokens[0].stepsWalked = 21;
+  noArrestState.players[2].tokens[0].prisonState = 'EN_CIRCUITO';
+  noArrestState.players[2].tokens[0].location = 'TRACK';
+  noArrestState.players[2].tokens[0].trackIndex = 11; // Tower of 2 inmates blocks/immune
+  noArrestState.players[2].tokens[0].stepsWalked = 41;
+  noArrestState.players[2].tokens[1].prisonState = 'EN_CIRCUITO';
+  noArrestState.players[2].tokens[1].location = 'TRACK';
+  noArrestState.players[2].tokens[1].trackIndex = 11;
+  noArrestState.players[2].tokens[1].stepsWalked = 41;
 
-  // E. If a corrupt policeman on a vulnerable tile is captured, it returns directly to its own colored '3' tile
-  const vulnerableState = createInitialGameState(enabledSetup);
-  const redIdx = vulnerableState.players.findIndex((p) => p.color === 'red');
-  const bluePolice = vulnerableState.players[0].tokens.find((t) => t.isPolice)!;
-  bluePolice.trackIndex = 26; // Vulnerable tile 2 steps ahead of Red's colored '3' (24)
-  bluePolice.stepsWalked = 26;
-  bluePolice.logicalCoordYX = getCoordYXForTrackIndex(26);
-  vulnerableState.currentPlayerIdx = redIdx;
-
-  const redRoll = resolveDiceRoll(vulnerableState, [2, 3]);
-  const redPoliceCap = redRoll.nextState.legalMoves.find(
-    (m) => m.isPoliceMove && m.willCaptureTokenIds.includes(bluePolice.id)
+  const noArrestRoll = resolveDiceRoll(noArrestState, [2, 3]);
+  assert.equal(
+    noArrestRoll.nextState.legalMoves.some((m) => m.isPoliceMove),
+    false,
+    'El policía NO debe generar movimientos ni patrullas cuando no hay arresto legal'
   );
-  assert.ok(redPoliceCap, 'El policía rojo debe capturar al policía azul vulnerable en casilla 26');
-  const capPoliceRes = applyMoveOption(redRoll.nextState, redPoliceCap!);
-  const returnedBluePolice = capPoliceRes.nextState.players[0].tokens.find((t) => t.isPolice)!;
-  assert.equal(returnedBluePolice.location, 'TRACK');
-  assert.equal(returnedBluePolice.prisonState, 'EN_CIRCUITO');
-  assert.equal(returnedBluePolice.trackIndex, SEAT_GEOMETRIES[0].colored3Index);
-  assert.equal(returnedBluePolice.stepsWalked, POLICE_HOME_STEPS);
-  assert.deepEqual(returnedBluePolice.logicalCoordYX, { y: 9, x: 0 });
+  assert.equal(noArrestRoll.nextState.players[0].tokens.find((t) => t.isPolice)!.trackIndex, 9);
 
-  // F. Victory check ignores police token: winning requires ONLY the 4 prisoner tokens in LIBERTAD
+  // Priority check: SACAR (2+4) overrides police arrest even if a vulnerable rival is 4 steps ahead of '3'
+  const prioState = createInitialGameState(enabledSetup);
+  prioState.players[1].tokens[0].prisonState = 'EN_CIRCUITO';
+  prioState.players[1].tokens[0].location = 'TRACK';
+  prioState.players[1].tokens[0].trackIndex = 13; // 9 + 4
+  prioState.players[1].tokens[0].stepsWalked = (13 - SEAT_GEOMETRIES[prioState.players[1].seatIndex].salidaIndex + 60) % 60;
+  const prioRoll = resolveDiceRoll(prioState, [2, 4]);
+  assert.ok(prioRoll.nextState.legalMoves.every((m) => m.priorityTier === 'SACAR'));
+  assert.equal(prioRoll.nextState.legalMoves.some((m) => m.isPoliceMove), false);
+
+  // E. Ordinary inmate capture still retains +10 bonus even when corruptPoliceEnabled is true
+  const inmateCapState = createInitialGameState(enabledSetup);
+  inmateCapState.players[0].tokens[0].prisonState = 'EN_CIRCUITO';
+  inmateCapState.players[0].tokens[0].location = 'TRACK';
+  inmateCapState.players[0].tokens[0].stepsWalked = 1;
+  inmateCapState.players[0].tokens[0].trackIndex = 1;
+  inmateCapState.players[1].tokens[0].prisonState = 'EN_CIRCUITO';
+  inmateCapState.players[1].tokens[0].location = 'TRACK';
+  inmateCapState.players[1].tokens[0].trackIndex = 4;
+  inmateCapState.players[1].tokens[0].stepsWalked =
+    (4 - SEAT_GEOMETRIES[inmateCapState.players[1].seatIndex].salidaIndex + 60) % 60;
+  const inmateRoll = resolveDiceRoll(inmateCapState, [3, 2]);
+  const inmateCapMove = inmateRoll.nextState.legalMoves.find((m) => !m.isPoliceMove && m.willCaptureTokenIds.length > 0)!;
+  const inmateCapRes = applyMoveOption(inmateRoll.nextState, inmateCapMove);
+  assert.deepEqual(inmateCapRes.nextState.pendingBonusSteps, [10]);
+
+  // F. Live toggle synchronization (DESACTIVADOS <-> ACTIVADOS) leaves zero residuals and zero duplicates
+  let liveState = createInitialGameState(make4PlayerSetup());
+  liveState.players[1].tokens[0].prisonState = 'EN_CIRCUITO';
+  liveState.players[1].tokens[0].location = 'TRACK';
+  liveState.players[1].tokens[0].trackIndex = 12; // 9 + 3
+  liveState.players[1].tokens[0].stepsWalked =
+    (12 - SEAT_GEOMETRIES[liveState.players[1].seatIndex].salidaIndex + 60) % 60;
+  liveState = resolveDiceRoll(liveState, [3, 2]).nextState;
+  assert.equal(liveState.legalMoves.some((m) => m.isPoliceMove), false);
+
+  liveState = setCorruptPoliceEnabled(liveState, true);
+  assert.equal(liveState.corruptPoliceEnabled, true);
+  for (const p of liveState.players) {
+    assert.equal(p.tokens.filter((t) => t.isPolice).length, 1);
+  }
+  assert.ok(
+    liveState.legalMoves.some((m) => m.kind === 'POLICE_ARREST' && m.toTrackIndex === 12),
+    'Activar policías en caliente debe recalcular jugadas legales e incluir arresto policial'
+  );
+
+  liveState = setCorruptPoliceEnabled(liveState, false);
+  assert.equal(liveState.corruptPoliceEnabled, false);
+  for (const p of liveState.players) {
+    assert.equal(p.tokens.filter((t) => t.isPolice).length, 0);
+    assert.equal(p.tokens.length, 4);
+  }
+  assert.equal(liveState.legalMoves.some((m) => m.isPoliceMove), false);
+
+  liveState = setCorruptPoliceEnabled(liveState, true);
+  for (const p of liveState.players) {
+    assert.equal(p.tokens.filter((t) => t.isPolice).length, 1);
+    assert.equal(p.tokens.length, 5);
+  }
+
+  // G. Full 2.5D multi-stage police arrest animation sequence (Salida desde 3 -> Ida -> Arresto -> Traslado reo -> Regreso a 3)
+  let impactFired = false;
+  let completed = false;
+  const animRenderer = new LecumberriCanvasRenderer();
+  animRenderer.startPoliceIntervention({
+    tokenId: 'p0_police',
+    seatIndex: 0,
+    tokenNumber: 99,
+    color: 'blue',
+    fromTrackIndex: 9,
+    stepsCount: 3,
+    pendingCaptures: [
+      {
+        tokenId: 'p1_t0',
+        isPolice: false,
+        seatIndex: 3,
+        tokenNumber: 0,
+        color: 'red',
+        fromSteps: 57,
+      },
+    ],
+    onArrestImpact: () => {
+      impactFired = true;
+      const arrestPt = getTokenWorldPoint(0, 99, 12, 0, null, true);
+      const cellPt = getTokenWorldPoint(3, 0, -1, 0, null, false);
+      animRenderer.triggerCaptureFeedback(arrestPt.x, arrestPt.y, '¡ARRESTO!', '#38BDF8', {
+        tokenId: 'p1_t0',
+        isPolice: false,
+        color: 'red',
+        startX: arrestPt.x,
+        startY: arrestPt.y,
+        endX: cellPt.x,
+        endY: cellPt.y,
+      });
+    },
+    onComplete: () => {
+      completed = true;
+    },
+  });
+
+  // During initial outbound frames, animation is running but impact & completion haven't fired yet
+  animRenderer.update(0.05);
+  assert.equal(animRenderer.isAnimating(), true);
+  assert.equal(impactFired, false);
+  assert.equal(completed, false);
+  animRenderer.render(stubCtx, INTERFACE_W, INTERFACE_H, liveState, { showCoordinates: true });
+
+  // Advance until impact fires (still animating return!)
+  for (let i = 0; i < 30 && !impactFired; i++) {
+    animRenderer.update(0.05);
+  }
+  assert.equal(impactFired, true, 'La animación debe disparar impacto de arresto al alcanzar al reo');
+  assert.equal(completed, false, 'El turno no debe finalizar antes de regresar el policía a su casilla 3');
+  assert.equal(animRenderer.isAnimating(), true);
+
+  // Advance through arrest hold + return hop back to colored '3'
+  for (let i = 0; i < 40 && !completed; i++) {
+    animRenderer.update(0.05);
+  }
+  assert.equal(completed, true, 'La animación policial debe completar tras regresar a casilla 3');
+  assert.equal(animRenderer.isAnimating(), false);
+
+  // H. Victory check ignores police token: winning requires ONLY the 4 prisoner tokens in LIBERTAD
   const winState = createInitialGameState(enabledSetup);
   winState.players[0].tokens.forEach((t) => {
     if (!t.isPolice) {

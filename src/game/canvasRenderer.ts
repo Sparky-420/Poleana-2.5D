@@ -82,6 +82,32 @@ export interface CaptureFlyAnimation {
   progress: number;
 }
 
+export interface PendingCaptureVisual {
+  tokenId: string;
+  isPolice?: boolean;
+  seatIndex: 0 | 1 | 2 | 3;
+  tokenNumber: number;
+  color: PlayerColor;
+  fromSteps: number;
+}
+
+export interface PoliceInterventionAnimation {
+  tokenId: string;
+  seatIndex: 0 | 1 | 2 | 3;
+  tokenNumber: number;
+  color: PlayerColor;
+  outboundPathGeomYX: Array<{ y: number; x: number }>;
+  returnPathGeomYX: Array<{ y: number; x: number }>;
+  phase: 'OUTBOUND' | 'ARREST_HOLD' | 'RETURN';
+  progress: number;
+  speedStepsPerSec: number;
+  arrestHoldTimer: number;
+  lastStepIndex: number;
+  onStep?: (stepIdx: number) => void;
+  onArrestImpact: () => void;
+  onComplete: () => void;
+}
+
 export interface BoardHitResult {
   type: 'WATCHTOWER' | 'TOKEN' | 'DEST_MOVE';
   tokenId?: string;
@@ -112,6 +138,8 @@ export class LecumberriCanvasRenderer {
 
   private callouts: FloatingCallout[] = [];
   private hopAnim: TokenHopAnimation | null = null;
+  private policeAnim: PoliceInterventionAnimation | null = null;
+  private pendingCaptureVisuals: PendingCaptureVisual[] = [];
   private captureAnims: CaptureFlyAnimation[] = [];
   private shakeTimer = 0;
   private shakeIntensity = 0;
@@ -124,7 +152,13 @@ export class LecumberriCanvasRenderer {
   }
 
   public isAnimating(): boolean {
-    return !!this.hopAnim;
+    return Boolean(this.hopAnim || this.policeAnim);
+  }
+
+  public clearPoliceVisuals() {
+    this.policeAnim = null;
+    this.pendingCaptureVisuals = this.pendingCaptureVisuals.filter((v) => !v.isPolice);
+    this.captureAnims = this.captureAnims.filter((c) => !c.isPolice);
   }
 
   public triggerCaptureFeedback(
@@ -187,6 +221,49 @@ export class LecumberriCanvasRenderer {
     this.spawnBurst(ix, iy - 8, color, 14, 110);
   }
 
+  public startPoliceIntervention(params: {
+    tokenId: string;
+    seatIndex: 0 | 1 | 2 | 3;
+    tokenNumber: number;
+    color: PlayerColor;
+    fromTrackIndex: number;
+    stepsCount: number;
+    pendingCaptures?: PendingCaptureVisual[];
+    onStep?: (stepIdx: number) => void;
+    onArrestImpact: () => void;
+    onComplete: () => void;
+  }) {
+    const outboundPathGeomYX: Array<{ y: number; x: number }> = [];
+    const totalSteps = Math.max(1, params.stepsCount);
+    for (let k = 0; k <= totalSteps; k++) {
+      const idx = (params.fromTrackIndex + k) % 60;
+      const gp = TRACK_GRID_COORDS[idx];
+      outboundPathGeomYX.push({ y: gp.y + 0.5, x: gp.x + 0.5 });
+    }
+    const returnPathGeomYX = [...outboundPathGeomYX].reverse();
+
+    this.pendingCaptureVisuals = params.pendingCaptures ? [...params.pendingCaptures] : [];
+    const startPt = geometricToScreen(outboundPathGeomYX[0].y, outboundPathGeomYX[0].x);
+    this.spawnBurst(startPt.x, startPt.y, '#F59E0B', 10, 80);
+
+    this.policeAnim = {
+      tokenId: params.tokenId,
+      seatIndex: params.seatIndex,
+      tokenNumber: params.tokenNumber,
+      color: params.color,
+      outboundPathGeomYX,
+      returnPathGeomYX,
+      phase: 'OUTBOUND',
+      progress: 0,
+      speedStepsPerSec: Math.min(10.5, Math.max(6.8, totalSteps * 1.45)),
+      arrestHoldTimer: 0.28,
+      lastStepIndex: 0,
+      onStep: params.onStep,
+      onArrestImpact: params.onArrestImpact,
+      onComplete: params.onComplete,
+    };
+  }
+
   public startTokenHop(params: {
     tokenId: string;
     partnerTokenId?: string;
@@ -202,9 +279,11 @@ export class LecumberriCanvasRenderer {
     fromAltLane: AltLanePos | null;
     toAltLane: AltLanePos | null;
     isEscape: boolean;
+    pendingCaptures?: PendingCaptureVisual[];
     onStep?: (stepIdx: number) => void;
     onComplete: () => void;
   }) {
+    this.pendingCaptureVisuals = params.pendingCaptures ? [...params.pendingCaptures] : [];
     const pathGeomPointsYX: Array<{ y: number; x: number }> = [];
     const pushTileCenter = (gp: { y: number; x: number }) => {
       pathGeomPointsYX.push({ y: gp.y + 0.5, x: gp.x + 0.5 });
@@ -382,8 +461,62 @@ export class LecumberriCanvasRenderer {
       }
       if (h.progress >= maxProg) {
         const cb = h.onComplete;
+        this.pendingCaptureVisuals = [];
         this.hopAnim = null;
         cb();
+      }
+    }
+
+    if (this.policeAnim) {
+      const p = this.policeAnim;
+      if (p.phase === 'OUTBOUND') {
+        const maxProg = Math.max(0, p.outboundPathGeomYX.length - 1);
+        p.progress = Math.min(maxProg, p.progress + dt * p.speedStepsPerSec);
+        const stepFloor = Math.floor(p.progress);
+        if (stepFloor > p.lastStepIndex) {
+          p.lastStepIndex = stepFloor;
+          const gp = p.outboundPathGeomYX[stepFloor];
+          const pt = geometricToScreen(gp.y, gp.x);
+          this.spawnBurst(pt.x, pt.y, '#F59E0B', 5, 48);
+          p.onStep?.(stepFloor);
+        }
+        if (p.progress >= maxProg) {
+          this.pendingCaptureVisuals = [];
+          p.onArrestImpact();
+          p.phase = 'ARREST_HOLD';
+          p.progress = 0;
+          p.lastStepIndex = 0;
+          p.arrestHoldTimer = 0.28;
+        }
+      } else if (p.phase === 'ARREST_HOLD') {
+        p.arrestHoldTimer -= dt;
+        if (p.arrestHoldTimer <= 0) {
+          p.phase = 'RETURN';
+          p.progress = 0;
+          p.lastStepIndex = 0;
+          const retStart = p.returnPathGeomYX[0];
+          const pt = geometricToScreen(retStart.y, retStart.x);
+          this.spawnBurst(pt.x, pt.y, '#F59E0B', 6, 54);
+        }
+      } else if (p.phase === 'RETURN') {
+        const maxProg = Math.max(0, p.returnPathGeomYX.length - 1);
+        p.progress = Math.min(maxProg, p.progress + dt * p.speedStepsPerSec);
+        const stepFloor = Math.floor(p.progress);
+        if (stepFloor > p.lastStepIndex) {
+          p.lastStepIndex = stepFloor;
+          const gp = p.returnPathGeomYX[stepFloor];
+          const pt = geometricToScreen(gp.y, gp.x);
+          this.spawnBurst(pt.x, pt.y, '#94A3B8', 4, 42);
+          p.onStep?.(stepFloor);
+        }
+        if (p.progress >= maxProg) {
+          const homeGp = p.returnPathGeomYX[maxProg];
+          const homePt = geometricToScreen(homeGp.y, homeGp.x);
+          this.spawnBurst(homePt.x, homePt.y, '#F59E0B', 10, 75);
+          const cb = p.onComplete;
+          this.policeAnim = null;
+          cb();
+        }
       }
     }
   }
@@ -736,7 +869,7 @@ export class LecumberriCanvasRenderer {
       }
     }
 
-    // 2. Live (Y,X) tag under hopping prisoner during movement animation
+    // 2. Live (Y,X) tag under hopping prisoner or active police officer during movement animation
     if (this.hopAnim) {
       const h = this.hopAnim;
       const idx0 = Math.floor(h.progress);
@@ -761,6 +894,37 @@ export class LecumberriCanvasRenderer {
       ctx.lineWidth = 1;
       ctx.stroke();
       ctx.fillStyle = '#F8FAFC';
+      ctx.fillText(tag, ix, iy + 14.5);
+    } else if (this.policeAnim) {
+      const pa = this.policeAnim;
+      const path =
+        pa.phase === 'OUTBOUND'
+          ? pa.outboundPathGeomYX
+          : pa.phase === 'RETURN'
+            ? pa.returnPathGeomYX
+            : [pa.outboundPathGeomYX[pa.outboundPathGeomYX.length - 1]];
+      const idx0 = pa.phase === 'ARREST_HOLD' ? 0 : Math.floor(pa.progress);
+      const idx1 = pa.phase === 'ARREST_HOLD' ? 0 : Math.min(path.length - 1, idx0 + 1);
+      const frac = pa.phase === 'ARREST_HOLD' ? 0 : pa.progress - idx0;
+      const gp0 = path[idx0];
+      const gp1 = path[idx1];
+      const currGeom = frac >= 0.5 ? gp1 : gp0;
+      const currLogical = geometricToLogical(currGeom.y, currGeom.x);
+      const p0 = geometricToScreen(gp0.y, gp0.x);
+      const p1 = geometricToScreen(gp1.y, gp1.x);
+      const ix = p0.x + (p1.x - p0.x) * frac;
+      const iy = p0.y + (p1.y - p0.y) * frac;
+      const tag = `(${currLogical.y},${currLogical.x})`;
+      ctx.font = '800 8.5px "JetBrains Mono", monospace';
+      const w = ctx.measureText(tag).width + 8;
+      ctx.fillStyle = 'rgba(8, 13, 22, 0.92)';
+      ctx.beginPath();
+      ctx.roundRect(ix - w / 2, iy + 8, w, 13, 3);
+      ctx.fill();
+      ctx.strokeStyle = '#F59E0B';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = '#FDE68A';
       ctx.fillText(tag, ix, iy + 14.5);
     }
 
@@ -952,7 +1116,7 @@ export class LecumberriCanvasRenderer {
         ctx.fillStyle = '#EF4444';
         ctx.font = '800 12px "Barlow Condensed", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('¡GOLPE!', spt.x, spt.y - 22);
+        ctx.fillText(m.isPoliceMove ? '¡ARRESTO!' : '¡GOLPE!', spt.x, spt.y - 22);
       }
       ctx.restore();
     }
@@ -994,10 +1158,25 @@ export class LecumberriCanvasRenderer {
         ) {
           return;
         }
+        if (this.policeAnim && this.policeAnim.tokenId === tok.id) {
+          return;
+        }
         if (this.captureAnims.some((ca) => ca.tokenId === tok.id)) return;
 
-        if (!tok.isPolice && tok.prisonState === 'ENCARCELADO') {
-          const pose = getCourtyardPrisonerPose(p.seatIndex, tok.tokenNumber, this.time);
+        // Hold pending capture victims at their TRACK square until the attacker/policeman impacts
+        const pendingCap = this.pendingCaptureVisuals.find((v) => v.tokenId === tok.id);
+        const effTok: TokenState = pendingCap
+          ? {
+              ...tok,
+              location: 'TRACK',
+              prisonState: 'EN_CIRCUITO',
+              stepsWalked: pendingCap.fromSteps,
+              altLane: null,
+            }
+          : tok;
+
+        if (!effTok.isPolice && effTok.prisonState === 'ENCARCELADO') {
+          const pose = getCourtyardPrisonerPose(p.seatIndex, effTok.tokenNumber, this.time);
           const spt = geometricToScreen(pose.geomYX.y, pose.geomYX.x);
           const depthScale = (0.72 + (pose.geomYX.y / 16) * 0.24) * 0.88;
           renderList.push({
@@ -1007,8 +1186,8 @@ export class LecumberriCanvasRenderer {
             color: p.color,
             seatIndex: p.seatIndex,
             scale: depthScale,
-            highlighted: isHumanSelect && movableIds.has(tok.id),
-            selected: state.selectedTokenId === tok.id,
+            highlighted: isHumanSelect && movableIds.has(effTok.id),
+            selected: state.selectedTokenId === effTok.id,
             isTower: false,
             isPolice: false,
             facingDir: pose.facingDir,
@@ -1020,14 +1199,14 @@ export class LecumberriCanvasRenderer {
 
         const gp = getTokenGridPoint(
           p.seatIndex,
-          tok.tokenNumber,
-          tok.stepsWalked,
-          tok.altLane,
-          Boolean(tok.isPolice)
+          effTok.tokenNumber,
+          effTok.stepsWalked,
+          effTok.altLane,
+          Boolean(effTok.isPolice)
         );
         const key = `${gp.y.toFixed(2)}_${gp.x.toFixed(2)}`;
         const arr = tileBuckets.get(key) || [];
-        arr.push({ token: tok, seatIndex: p.seatIndex, color: p.color });
+        arr.push({ token: effTok, seatIndex: p.seatIndex, color: p.color });
         tileBuckets.set(key, arr);
       });
     });
@@ -1184,6 +1363,53 @@ export class LecumberriCanvasRenderer {
           this.time
         );
       }
+    }
+
+    // Multi-stage police arrest & return intervention
+    if (this.policeAnim) {
+      const pa = this.policeAnim;
+      const path =
+        pa.phase === 'OUTBOUND'
+          ? pa.outboundPathGeomYX
+          : pa.phase === 'RETURN'
+            ? pa.returnPathGeomYX
+            : [pa.outboundPathGeomYX[pa.outboundPathGeomYX.length - 1]];
+      const idx0 = pa.phase === 'ARREST_HOLD' ? 0 : Math.floor(pa.progress);
+      const idx1 = pa.phase === 'ARREST_HOLD' ? 0 : Math.min(path.length - 1, idx0 + 1);
+      const frac = pa.phase === 'ARREST_HOLD' ? 0 : pa.progress - idx0;
+      const gp0 = path[idx0];
+      const gp1 = path[idx1];
+      const p0 = geometricToScreen(gp0.y, gp0.x);
+      const p1 = geometricToScreen(gp1.y, gp1.x);
+      const ix = p0.x + (p1.x - p0.x) * frac;
+      const iy = p0.y + (p1.y - p0.y) * frac;
+      const lift = pa.phase === 'ARREST_HOLD' ? 4 : Math.sin(frac * Math.PI) * 20;
+      const avgY = gp0.y + (gp1.y - gp0.y) * frac;
+      const depthScale = 0.72 + (avgY / 16) * 0.24;
+      const facing = getPrisonerFacingDirection(pa.seatIndex);
+
+      if (pa.phase === 'ARREST_HOLD') {
+        ctx.save();
+        ctx.strokeStyle = '#EF4444';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.ellipse(ix, iy + 2, 18, 10, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      drawPolicePawn(
+        ctx,
+        ix,
+        iy,
+        lift,
+        pa.color,
+        depthScale * 1.08,
+        false,
+        true,
+        facing,
+        this.time
+      );
     }
 
     // Captured flying tokens

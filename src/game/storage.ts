@@ -20,6 +20,7 @@ export const DEFAULT_STATS: CareerStats = {
   language: detectDefaultLanguage(),
   muted: false,
   preferredDifficulty: 'tactico',
+  preferredCorruptPolice: false,
 };
 
 export function loadCareerStats(): CareerStats {
