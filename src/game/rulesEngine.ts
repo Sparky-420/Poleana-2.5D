@@ -702,6 +702,11 @@ function buildEnterOrAdvanceAltLaneMoves(
       const side = BIFURCATION_BY_TRACK[bifTrackIdx];
       if (!side) continue;
 
+      // A player may choose any of the other three safe bridges, never their own.
+      // The straight TRACK move is generated independently, so skipping this
+      // branch preserves the player's free choice at every bifurcation.
+      if (bifTrackIdx === SEAT_GEOMETRIES[player.seatIndex].altEntryIndex) continue;
+
       const stepsIntoAlt = steps - (bifStep - token.stepsWalked); // 1..7 inside bridge
       if (stepsIntoAlt < 1 || stepsIntoAlt > 7) continue;
 
