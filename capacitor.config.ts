@@ -1,6 +1,4 @@
-import type { CapacitorConfig } from '@capacitor/cli';
-
-const config: CapacitorConfig = {
+const config = {
   appId: 'mx.poleana.lecumberri',
   appName: 'POLEANA: LECUMBERRI',
   webDir: 'dist',
