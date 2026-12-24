@@ -461,6 +461,40 @@ test('13. Prioridad estricta SACAR -> PEGAR -> MOVER y coherencia absoluta con l
   assert.ok(r.nextState.legalMoves.some((m) => m.id === aiChoice!.id));
 });
 
+// 13B. Every color can choose each of the three rival safe bridges or continue straight.
+test('13B. Decisión independiente de ruta recta o cualquiera de las tres zonas seguras rivales para los cuatro colores', () => {
+  const bifurcations = [5, 20, 35, 50] as const;
+  for (const color of ['blue', 'red', 'yellow', 'green'] as const) {
+    for (const bifTrackIdx of bifurcations) {
+      const st = makeReadyState(make4PlayerSetup(), color);
+      const playerIdx = st.players.findIndex((p) => p.color === color);
+      const player = st.players[playerIdx];
+      const token = player.tokens[0];
+      const relativeBifStep = (bifTrackIdx - SEAT_GEOMETRIES[player.seatIndex].salidaIndex + 60) % 60;
+      token.prisonState = 'EN_CIRCUITO';
+      token.location = 'TRACK';
+      token.stepsWalked = relativeBifStep - 1;
+      token.trackIndex = (bifTrackIdx + 59) % 60;
+
+      const result = resolveDiceRoll(st, [1, 2]);
+      const laneSide = BIFURCATION_BY_TRACK[bifTrackIdx];
+      const safeChoices = result.nextState.legalMoves.filter(
+        (m) => m.kind === 'ENTER_ALT_LANE' && m.toAltLane?.side === laneSide
+      );
+      const straightChoice = result.nextState.legalMoves.some(
+        (m) => m.kind === 'ADVANCE' && m.toAltLane === null
+      );
+
+      assert.ok(straightChoice, `${color} conserva ruta recta en bifurcación ${laneSide}`);
+      if (bifTrackIdx === SEAT_GEOMETRIES[player.seatIndex].altEntryIndex) {
+        assert.equal(safeChoices.length, 0, `${color} no puede entrar a su propia zona segura ${laneSide}`);
+      } else {
+        assert.ok(safeChoices.length > 0, `${color} puede elegir zona segura ${laneSide}`);
+      }
+    }
+  }
+});
+
 // 14. Engine <-> Renderer hitTest consistency
 test('14. Coherencia motor <-> renderizador (hitTest, fase SELECCIONANDO_REO y ruta segura Verde)', () => {
   const renderer = new LecumberriCanvasRenderer();
@@ -499,19 +533,24 @@ test('14. Coherencia motor <-> renderizador (hitTest, fase SELECCIONANDO_REO y r
   assert.equal(hitTok?.type, 'TOKEN');
   assert.equal(hitTok?.tokenId, st.players[0].tokens[0].id);
 
+  // Verde no puede tomar su propio puente superior. Sí puede elegir el puente
+  // izquierdo (rojo) y conservar simultáneamente la alternativa de ruta recta.
   const stGreen = makeReadyState(make4PlayerSetup(), 'green');
-  stGreen.currentPlayerIdx = greenIdx;
-  stGreen.players[greenIdx].tokens[0].prisonState = 'EN_RUTA_SEGURA';
-  stGreen.players[greenIdx].tokens[0].location = 'ALT_LANE';
-  stGreen.players[greenIdx].tokens[0].stepsWalked = 5;
-  stGreen.players[greenIdx].tokens[0].altLane = { side: 'top', slot: 6 };
+  const greenPlayerIdx = stGreen.players.findIndex((p) => p.color === 'green');
+  const greenPlayer = stGreen.players[greenPlayerIdx];
+  const greenToken = greenPlayer.tokens[0];
+  greenToken.prisonState = 'EN_CIRCUITO';
+  greenToken.location = 'TRACK';
+  greenToken.stepsWalked = 19; // una casilla antes de la bifurcación absoluta 5
+  greenToken.trackIndex = 4;
   const rGreen = resolveDiceRoll(stGreen, [1, 2]);
-  const exitMove = rGreen.nextState.legalMoves.find((m) => m.toAltLane === null && m.steps === 1);
-  assert.ok(exitMove, 'Verde debe poder salir del puente seguro "top" con 1 paso');
-  assert.equal(exitMove!.toTrackIndex, 55);
-  assert.deepEqual(exitMove!.toCoordYX, { y: 0, x: 5 });
-  assert.equal(getTrackIndexForSteps(1, exitMove!.toSteps), 55);
-  assert.deepEqual(getTokenGridPoint(1, 0, exitMove!.toSteps, null), { y: 0, x: 5 });
+  assert.ok(rGreen.nextState.legalMoves.some((m) => m.kind === 'ADVANCE' && m.toAltLane === null));
+  const greenSafeMove = rGreen.nextState.legalMoves.find(
+    (m) => m.kind === 'ENTER_ALT_LANE' && m.toAltLane?.side === 'left'
+  );
+  assert.ok(greenSafeMove, 'Verde debe poder elegir el puente izquierdo');
+  assert.equal(greenSafeMove!.toAltLane!.slot, 0);
+  assert.deepEqual(greenSafeMove!.toCoordYX, { y: 20, x: 0 });
 });
 
 // ============================================================================
