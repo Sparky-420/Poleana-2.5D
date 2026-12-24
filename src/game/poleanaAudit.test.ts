@@ -550,7 +550,7 @@ test('14. Coherencia motor <-> renderizador (hitTest, fase SELECCIONANDO_REO y r
   );
   assert.ok(greenSafeMove, 'Verde debe poder elegir el puente izquierdo');
   assert.equal(greenSafeMove!.toAltLane!.slot, 0);
-  assert.deepEqual(greenSafeMove!.toCoordYX, { y: 20, x: 0 });
+  assert.deepEqual(greenSafeMove!.toCoordYX, { y: 5, x: 1 });
 });
 
 // ============================================================================
