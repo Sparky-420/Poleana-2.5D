@@ -423,12 +423,12 @@ test('12. Torres bloquean el paso, son inmunes a captura y no pueden entrar a Ru
   stTower.players[0].tokens[1].stepsWalked = 5;
   stTower.players[0].tokens[1].trackIndex = 5;
 
-  // A third solo token approaches the same bifurcation from track 4.
-  // It must be able to choose the safe lane independently while the pair advances as a tower.
+  // A third solo token approaches the next bifurcation from track 19.
+  // Keep it away from the tower at track 5, which correctly blocks that route.
   stTower.players[0].tokens[2].prisonState = 'EN_CIRCUITO';
   stTower.players[0].tokens[2].location = 'TRACK';
-  stTower.players[0].tokens[2].stepsWalked = 4;
-  stTower.players[0].tokens[2].trackIndex = 4;
+  stTower.players[0].tokens[2].stepsWalked = 19;
+  stTower.players[0].tokens[2].trackIndex = 19;
 
   const r2 = resolveDiceRoll(stTower, [2, 1]);
   assert.ok(r2.nextState.legalMoves.some((m) => m.kind === 'ADVANCE_TOWER' && m.partnerTokenId));
