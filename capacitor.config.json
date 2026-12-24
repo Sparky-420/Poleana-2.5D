@@ -1,0 +1,8 @@
+{
+  "appId": "mx.poleana.lecumberri",
+  "appName": "POLEANA: LECUMBERRI",
+  "webDir": "dist",
+  "android": {
+    "backgroundColor": "#0D1014"
+  }
+}
