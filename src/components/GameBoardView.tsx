@@ -69,7 +69,7 @@ interface GameBoardViewProps {
   }) => void;
 }
 
-const INTERFACE_BG_URL = '/assets/lecumberri-board-clean.jpg';
+const INTERFACE_BG_URL = '/assets/lecumberri-board-green-fixed.png';
 
 // Tight compound crop maximizing Lecumberri courtyard surface without clipping corner towers/jails
 const SCENE_CROP = {
