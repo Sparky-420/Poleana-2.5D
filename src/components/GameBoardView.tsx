@@ -70,6 +70,7 @@ interface GameBoardViewProps {
 }
 
 const INTERFACE_BG_URL = '/assets/lecumberri-board-green-fixed.png';
+const AMBIENT_BG_URL = '/assets/poleana-atmosphere.webp';
 
 // Tight compound crop maximizing Lecumberri courtyard surface without clipping corner towers/jails
 const SCENE_CROP = {
@@ -794,7 +795,7 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
       {/* Subtle seamless Lecumberri ambient night frame around side HUDs */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
         <img
-          src={INTERFACE_BG_URL}
+          src={AMBIENT_BG_URL}
           alt=""
           draggable={false}
           className="h-full w-full object-cover object-center opacity-22 blur-[3px] scale-105"
