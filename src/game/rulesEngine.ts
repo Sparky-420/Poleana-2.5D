@@ -692,7 +692,10 @@ function buildEnterOrAdvanceAltLaneMoves(
 
   // Case B: On outer TRACK, single token reaching or passing a bifurcation '14' (indices 5,20,35,50)
   if (token.location === 'TRACK') {
-    for (const bifStep of [5, 20, 35, 50]) {
+    const salidaIdx = SEAT_GEOMETRIES[player.seatIndex].salidaIndex;
+    for (const bifTrack of [5, 20, 35, 50]) {
+      const bifStep = (bifTrack - salidaIdx + 60) % 60;
+      if (bifStep >= 54) continue; // su propia bifurcación queda después de entrar a casa
       if (token.stepsWalked > bifStep || token.stepsWalked + steps <= bifStep) continue;
       // Only check track path up to bifStep
       if (!isTrackAndCantonPathClear(state, playerIdx, token.stepsWalked, bifStep + 1)) continue;
