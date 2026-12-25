@@ -704,6 +704,7 @@ function buildEnterOrAdvanceAltLaneMoves(
       if (bifTrackIdx === null) continue;
       const side = BIFURCATION_BY_TRACK[bifTrackIdx];
       if (!side) continue;
+      if (bifTrackIdx === SEAT_GEOMETRIES[player.seatIndex].altEntryIndex) continue;
 
       // La bifurcación pertenece a la casa por la que pasa el reo,
       // no a la casa de su color. Puede elegir cualquier corredor ajeno
