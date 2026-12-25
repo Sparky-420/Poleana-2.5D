@@ -702,11 +702,9 @@ function buildEnterOrAdvanceAltLaneMoves(
       const side = BIFURCATION_BY_TRACK[bifTrackIdx];
       if (!side) continue;
 
-      // The safe branch belongs to this player's own quadrant. The other
-      // three bridges remain playable board cells, but are not exits for this
-      // player's route. Straight movement is generated independently, so the
-      // player chooses between the perimeter and their own seven-cell bridge.
-      if (bifTrackIdx !== SEAT_GEOMETRIES[player.seatIndex].altEntryIndex) continue;
+      // La bifurcación pertenece a la casa por la que pasa el reo,
+      // no a la casa de su color. Puede elegir cualquier corredor ajeno
+      // que cruce antes de entrar a su propia meta.
 
       const stepsIntoAlt = steps - (bifStep - token.stepsWalked); // 1..7 inside bridge
       if (stepsIntoAlt < 1 || stepsIntoAlt > 7) continue;
@@ -1428,10 +1426,21 @@ export function resolveDiceRoll(state: GameState, dice: [number, number]): {
       })),
     }));
     const offender = players[state.currentPlayerIdx];
-    const target =
-      offender.tokens.find(
-        (t) => !t.isPolice && t.id === state.lastMovedTokenId && t.location === 'TRACK'
-      ) || offender.tokens.find((t) => !t.isPolice && t.location === 'TRACK');
+    // La penalización devuelve a prisión al reo más adelantado,
+    // contando también los pasos recorridos dentro del corredor seguro.
+    const progressOf = (t: TokenState): number => {
+      if (t.location === 'ALT_LANE' && t.altLane) return t.stepsWalked + t.altLane.slot + 1;
+      if (t.location === 'LIBERTAD') return LIBERTAD_STEP + 1;
+      return t.stepsWalked;
+    };
+    const activeInmates = offender.tokens.filter(
+      (t) => !t.isPolice && t.location !== 'CELDA' && t.location !== 'LIBERTAD'
+    );
+    const target = activeInmates.reduce<TokenState | null>(
+      (furthest, candidate) =>
+        !furthest || progressOf(candidate) > progressOf(furthest) ? candidate : furthest,
+      null
+    );
 
     if (target) {
       target.prisonState = 'ENCARCELADO';
