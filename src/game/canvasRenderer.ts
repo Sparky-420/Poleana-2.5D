@@ -720,10 +720,10 @@ export class LecumberriCanvasRenderer {
     // 5. Team Cantón approaches from convergence '4' to purple Libertad stairs
     for (const seat of Object.values(SEAT_GEOMETRIES)) {
       const pal = COLOR_PALETTE[seat.color];
-      const entry = getCoordYXForTrackIndex(seat.cantonEntryIndex);
+      const entry = getCoordYXForTrackIndex(seat.metaEntryIndex);
       const pts = [
         gridToScreen(entry.y, entry.x),
-        ...seat.cantonCoords.map((gp) => gridToScreen(gp.y, gp.x)),
+        ...seat.metaCoords.map((gp) => geometricToScreen(gp.y, gp.x)),
       ];
       ctx.strokeStyle = `${pal.hex}99`;
       ctx.lineWidth = 1.8;
@@ -734,7 +734,7 @@ export class LecumberriCanvasRenderer {
 
     // 6. Cell-level labels & (Y,X) coordinates centered on active ROWS[y][x] cells
     const salidaSet = new Set(Object.values(SEAT_GEOMETRIES).map((s) => s.salidaIndex));
-    const cantonEntrySet = new Set(Object.values(SEAT_GEOMETRIES).map((s) => s.cantonEntryIndex));
+    const cantonEntrySet = new Set(Object.values(SEAT_GEOMETRIES).map((s) => s.metaEntryIndex));
 
     for (let y = 0; y < GRID_COUNT; y++) {
       for (let x = 0; x < GRID_COUNT; x++) {
@@ -759,7 +759,7 @@ export class LecumberriCanvasRenderer {
           ctx.strokeStyle = 'rgba(52, 211, 153, 0.6)';
           ctx.lineWidth = 1.05;
           ctx.stroke();
-        } else if (cell.kind === 'CANTON_LANE' && cell.color) {
+        } else if (cell.kind === 'META_LANE' && cell.color) {
           this.drawGridQuadYX(ctx, y + 0.08, x + 0.08, y + 0.92, x + 0.92);
           ctx.fillStyle = `${COLOR_PALETTE[cell.color].hex}22`;
           ctx.fill();
@@ -788,12 +788,7 @@ export class LecumberriCanvasRenderer {
         }
 
         // Cell label + micro (y,x) text with clean dark halo for high legibility
-        const mainText =
-          cell.kind === 'ALT_SAFE_LANE'
-            ? `S${cell.label}`
-            : cell.kind === 'CANTON_LANE'
-              ? 'C'
-              : cell.label;
+        const mainText = cell.kind === 'ALT_SAFE_LANE' ? `S${cell.label}` : cell.label;
         const coordText = `${y},${x}`;
 
         const mainColor =
