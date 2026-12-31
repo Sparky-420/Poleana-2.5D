@@ -352,6 +352,7 @@ test('10. Tabla exacta de liberación: rechaza 6+1/6+2/6+4/6+5 y valida 1+5, 2+4
   }
 
   const r63 = resolveDiceRoll(base, [6, 3]);
+  assert.ok(r63.nextState.legalMoves.length > 0, '6+3 debe producir una liberación');
   assert.ok(r63.nextState.legalMoves.every((m) => m.kind === 'ESCAPE_6_3' && m.toSteps === 3));
 
   const r66 = resolveDiceRoll(base, [6, 6]);
@@ -362,8 +363,9 @@ test('10. Tabla exacta de liberación: rechaza 6+1/6+2/6+4/6+5 y valida 1+5, 2+4
   );
   assert.ok(
     r66.nextState.legalMoves.some(
-      (m) => m.kind === 'ESCAPE_DOUBLE6_ADV6' && m.toSteps === 6 && m.toTrackIndex === 6
-    )
+      (m) => m.kind === 'ESCAPE_DOUBLE6_ADV6' && m.toSteps === 6 && m.toTrackIndex === 12
+    ),
+    '6+6 debe colocar el reo seis pasos después de la X azul (índice 12 del perímetro)'
   );
 });
 
