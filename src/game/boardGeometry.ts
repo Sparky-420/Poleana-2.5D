@@ -232,7 +232,8 @@ const QUADRANT_COLORS: PlayerColor[] = ['blue', 'red', 'yellow', 'green'];
 
 // Colored 7-square corner bases (1..7) directly read from POLEANA_COORDENADAS_MARCADAS
 const BASE_CELL_DEFS: Array<{ y: number; x: number; color: PlayerColor; label: string }> = [
-  // Azul (Top-Left)
+  // META / zigzag de escape — no es la casa lateral.
+  // Azul (esquina superior izquierda)
   { y: 1, x: 1, color: 'blue', label: '1' },
   { y: 1, x: 2, color: 'blue', label: '2' },
   { y: 2, x: 1, color: 'blue', label: '3' },
@@ -240,15 +241,15 @@ const BASE_CELL_DEFS: Array<{ y: number; x: number; color: PlayerColor; label: s
   { y: 2, x: 3, color: 'blue', label: '5' },
   { y: 3, x: 2, color: 'blue', label: '6' },
   { y: 3, x: 3, color: 'blue', label: '7' },
-  // Verde (Top-Right)
+  // Verde (esquina superior derecha)
   { y: 1, x: 14, color: 'green', label: '1' },
   { y: 2, x: 14, color: 'green', label: '2' },
   { y: 1, x: 13, color: 'green', label: '3' },
   { y: 2, x: 13, color: 'green', label: '4' },
-  { y: 2, x: 12, color: 'green', label: '5' },
-  { y: 3, x: 13, color: 'green', label: '6' },
+  { y: 3, x: 13, color: 'green', label: '5' },
+  { y: 2, x: 12, color: 'green', label: '6' },
   { y: 3, x: 12, color: 'green', label: '7' },
-  // Amarillo (Bottom-Right)
+  // Amarillo (esquina inferior derecha)
   { y: 14, x: 14, color: 'yellow', label: '1' },
   { y: 14, x: 13, color: 'yellow', label: '2' },
   { y: 13, x: 14, color: 'yellow', label: '3' },
@@ -256,7 +257,7 @@ const BASE_CELL_DEFS: Array<{ y: number; x: number; color: PlayerColor; label: s
   { y: 13, x: 12, color: 'yellow', label: '5' },
   { y: 12, x: 13, color: 'yellow', label: '6' },
   { y: 12, x: 12, color: 'yellow', label: '7' },
-  // Rojo (Bottom-Left)
+  // Rojo (esquina inferior izquierda)
   { y: 14, x: 1, color: 'red', label: '1' },
   { y: 13, x: 1, color: 'red', label: '2' },
   { y: 14, x: 2, color: 'red', label: '3' },
@@ -276,61 +277,26 @@ export interface AltSafeLaneSpec {
 }
 
 export const ALT_SAFE_LANES: Record<AltLaneSide, AltSafeLaneSpec> = {
+  // CASA lateral: coordenadas continuas exactas convertidas a centros de celda.
   left: {
-    side: 'left',
-    bifurcationTrackIdx: 5, // (5, 0) '14'
-    convergenceTrackIdx: 10, // (10, 0) '4'
-    coordsYX: [
-      { y: 5, x: 1 }, // 1
-      { y: 6, x: 2 }, // 2
-      { y: 7, x: 2 }, // 3
-      { y: 8, x: 2 }, // 4
-      { y: 9, x: 2 }, // 5
-      { y: 10, x: 2 }, // 6
-      { y: 10, x: 1 }, // 7
-    ],
+    side: 'left', bifurcationTrackIdx: 5, convergenceTrackIdx: 10,
+    coordsYX: [{y:5,x:1},{y:6,x:2},{y:7,x:2},{y:8,x:2},{y:9,x:2},{y:10,x:2},{y:10,x:1}],
+    centersYX: [{y:5.5,x:1.5},{y:6,x:2.5},{y:7,x:2.5},{y:8,x:2.5},{y:9,x:2.5},{y:10,x:2.5},{y:10.5,x:1.5}],
   },
   bottom: {
-    side: 'bottom',
-    bifurcationTrackIdx: 20, // (15, 5) '14'
-    convergenceTrackIdx: 25, // (15, 10) '4'
-    coordsYX: [
-      { y: 14, x: 5 }, // 1
-      { y: 13, x: 6 }, // 2
-      { y: 13, x: 7 }, // 3
-      { y: 13, x: 8 }, // 4
-      { y: 13, x: 9 }, // 5
-      { y: 13, x: 10 }, // 6
-      { y: 14, x: 10 }, // 7
-    ],
+    side: 'bottom', bifurcationTrackIdx: 20, convergenceTrackIdx: 25,
+    coordsYX: [{y:14,x:5},{y:13,x:6},{y:13,x:7},{y:13,x:8},{y:13,x:9},{y:13,x:10},{y:14,x:10}],
+    centersYX: [{y:14.5,x:5.5},{y:13.5,x:6},{y:13.5,x:7},{y:13.5,x:8},{y:13.5,x:9},{y:13.5,x:10},{y:14.5,x:10.5}],
   },
   right: {
-    side: 'right',
-    bifurcationTrackIdx: 35, // (10, 15) '14'
-    convergenceTrackIdx: 40, // (5, 15) '4'
-    coordsYX: [
-      { y: 10, x: 14 }, // 1
-      { y: 9, x: 13 }, // 2
-      { y: 8, x: 13 }, // 3
-      { y: 7, x: 13 }, // 4
-      { y: 6, x: 13 }, // 5
-      { y: 5, x: 13 }, // 6
-      { y: 5, x: 14 }, // 7
-    ],
+    side: 'right', bifurcationTrackIdx: 35, convergenceTrackIdx: 40,
+    coordsYX: [{y:10,x:14},{y:9,x:13},{y:8,x:13},{y:7,x:13},{y:6,x:13},{y:5,x:13},{y:5,x:14}],
+    centersYX: [{y:10.5,x:14.5},{y:10,x:13.5},{y:9,x:13.5},{y:8,x:13.5},{y:7,x:13.5},{y:6,x:13.5},{y:5.5,x:14.5}],
   },
   top: {
-    side: 'top',
-    bifurcationTrackIdx: 50, // (0, 10) '14'
-    convergenceTrackIdx: 55, // (0, 5) '4'
-    coordsYX: [
-      { y: 1, x: 10 }, // 1
-      { y: 2, x: 9 }, // 2
-      { y: 2, x: 8 }, // 3
-      { y: 2, x: 7 }, // 4
-      { y: 2, x: 6 }, // 5
-      { y: 2, x: 5 }, // 6
-      { y: 1, x: 5 }, // 7
-    ],
+    side: 'top', bifurcationTrackIdx: 50, convergenceTrackIdx: 55,
+    coordsYX: [{y:1,x:10},{y:2,x:9},{y:2,x:8},{y:2,x:7},{y:2,x:6},{y:2,x:5},{y:1,x:5}],
+    centersYX: [{y:1.5,x:10.5},{y:2.5,x:10},{y:2.5,x:9},{y:2.5,x:8},{y:2.5,x:7},{y:2.5,x:6},{y:1.5,x:5.5}],
   },
 };
 
