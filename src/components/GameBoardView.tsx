@@ -745,7 +745,7 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
     if (tok.location === 'CELDA') return s.cellShort;
     if (tok.location === 'ALT_LANE') return s.altSafeShort;
     if (tok.location === 'TRACK') return s.trackShort;
-    if (tok.location === 'META') return s.metaShort;
+    if (tok.location === 'META') return 'META';
     return s.freeShort;
   };
 
