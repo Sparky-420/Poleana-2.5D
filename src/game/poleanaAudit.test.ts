@@ -147,9 +147,9 @@ test('1. Matriz lógica 16x16 tiene 256 celdas únicas y clasificación exacta',
   assert.equal(counts.PERIMETER, 60);
   assert.equal(counts.BASE_CELL, 28);
   assert.equal(counts.ALT_SAFE_LANE, 28);
-  assert.equal(counts.META_LANE, 8);
-  assert.equal(counts.STAIR_LIBERTAD, 4);
-  assert.equal(counts.COURTYARD, 128);
+  assert.equal(counts.META_LANE || 0, 0);
+  assert.equal(counts.STAIR_LIBERTAD || 0, 0);
+  assert.equal(counts.COURTYARD, 140);
 });
 
 // 2. Strict (Y, X) convention
