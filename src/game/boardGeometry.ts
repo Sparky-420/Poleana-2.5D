@@ -491,7 +491,7 @@ export const SEAT_GEOMETRIES: Record<0 | 1 | 2 | 3, SeatGeometry> = {
     courtyardAnchorsYX: [{ y: 6.24, x: 6.45 }, { y: 6.72, x: 5.52 }, { y: 7.42, x: 6.42 }, { y: 7.66, x: 5.48 }],
     courtyardExitGateYX: { y: 5.85, x: 4.88 },
     courtyardEscapeWaypointsYX: [{ y: 4.45, x: 3.95 }, { y: 2.35, x: 2.15 }],
-    metaCoords: [{ y: 1, x: 1 }, { y: 1, x: 2 }, { y: 2, x: 1 }, { y: 2, x: 2 }, { y: 2, x: 3 }, { y: 3, x: 2 }, { y: 3, x: 3 }],
+    metaCoords: [{ y: 1.5, x: 1.5 }, { y: 1.5, x: 2.5 }, { y: 2.5, x: 1.5 }, { y: 2.5, x: 2.5 }, { y: 2.5, x: 3.5 }, { y: 3.5, x: 2.5 }, { y: 3.5, x: 3.5 }],
   },
   1: {
     seatIndex: 1, color: 'green', salidaIndex: 51, salidaCoordYX: { y: 0, x: 9 },
@@ -500,7 +500,7 @@ export const SEAT_GEOMETRIES: Record<0 | 1 | 2 | 3, SeatGeometry> = {
     courtyardAnchorsYX: [{ y: 6.24, x: 9.55 }, { y: 6.72, x: 10.48 }, { y: 7.42, x: 9.58 }, { y: 7.66, x: 10.52 }],
     courtyardExitGateYX: { y: 5.85, x: 11.12 },
     courtyardEscapeWaypointsYX: [{ y: 4.45, x: 12.05 }, { y: 2.35, x: 13.85 }],
-    metaCoords: [{ y: 1, x: 14 }, { y: 2, x: 14 }, { y: 1, x: 13 }, { y: 2, x: 13 }, { y: 3, x: 13 }, { y: 2, x: 12 }, { y: 3, x: 12 }],
+    metaCoords: [{ y: 1.5, x: 14.5 }, { y: 2.5, x: 14.5 }, { y: 1.5, x: 13.5 }, { y: 2.5, x: 13.5 }, { y: 3.5, x: 13.5 }, { y: 2.5, x: 12.5 }, { y: 3.5, x: 12.5 }],
   },
   2: {
     seatIndex: 2, color: 'yellow', salidaIndex: 36, salidaCoordYX: { y: 9, x: 15 },
@@ -509,7 +509,7 @@ export const SEAT_GEOMETRIES: Record<0 | 1 | 2 | 3, SeatGeometry> = {
     courtyardAnchorsYX: [{ y: 8.55, x: 9.55 }, { y: 9.05, x: 10.48 }, { y: 9.85, x: 9.55 }, { y: 10.08, x: 8.55 }],
     courtyardExitGateYX: { y: 10.45, x: 11.12 },
     courtyardEscapeWaypointsYX: [{ y: 11.95, x: 12.35 }, { y: 13.85, x: 13.95 }],
-    metaCoords: [{ y: 14, x: 14 }, { y: 14, x: 13 }, { y: 13, x: 14 }, { y: 13, x: 13 }, { y: 13, x: 12 }, { y: 12, x: 13 }, { y: 12, x: 12 }],
+    metaCoords: [{ y: 14.5, x: 14.5 }, { y: 14.5, x: 13.5 }, { y: 13.5, x: 14.5 }, { y: 13.5, x: 13.5 }, { y: 13.5, x: 12.5 }, { y: 12.5, x: 13.5 }, { y: 12.5, x: 12.5 }],
   },
   3: {
     seatIndex: 3, color: 'red', salidaIndex: 21, salidaCoordYX: { y: 15, x: 6 },
@@ -518,7 +518,7 @@ export const SEAT_GEOMETRIES: Record<0 | 1 | 2 | 3, SeatGeometry> = {
     courtyardAnchorsYX: [{ y: 8.55, x: 6.45 }, { y: 9.05, x: 5.52 }, { y: 9.85, x: 6.45 }, { y: 10.08, x: 7.45 }],
     courtyardExitGateYX: { y: 10.45, x: 4.88 },
     courtyardEscapeWaypointsYX: [{ y: 11.95, x: 3.65 }, { y: 13.85, x: 2.05 }],
-    metaCoords: [{ y: 14, x: 1 }, { y: 13, x: 1 }, { y: 14, x: 2 }, { y: 13, x: 2 }, { y: 12, x: 2 }, { y: 13, x: 3 }, { y: 12, x: 3 }],
+    metaCoords: [{ y: 14.5, x: 1.5 }, { y: 13.5, x: 1.5 }, { y: 14.5, x: 2.5 }, { y: 13.5, x: 2.5 }, { y: 12.5, x: 2.5 }, { y: 13.5, x: 3.5 }, { y: 12.5, x: 3.5 }],
   },
 };
 
