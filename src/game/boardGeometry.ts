@@ -15,8 +15,8 @@ export const INTERFACE_H = 756;
 export const BOARD_SIZE = 1000;
 export const GRID_COUNT = 16; // 16x16 logical matrix (Y=0..15 rows top->bottom, X=0..15 cols left->right)
 
-export const MAX_TRACK_STEPS = 55; // 0..55 on outer ring/alt-lane, 56..60 in Cantón, 61 = Libertad portal
-export const LIBERTAD_STEP = 61;
+export const MAX_TRACK_STEPS = 55; // Transitional engine boundary; canonical route migration continues in rulesEngine.
+export const LIBERTAD_STEP = 61; // Transitional engine boundary; canonical route migration continues in rulesEngine.
 
 /**
  * Exact 4 outer corners of the 16x16 grid inside the 1344x756 Lecumberri interface.
@@ -511,8 +511,8 @@ export const SEAT_GEOMETRIES: Record<0 | 1 | 2 | 3, SeatGeometry> = {
   0: {
     seatIndex: 0,
     color: 'blue',
-    salidaIndex: 0,
-    salidaCoordYX: { y: 0, x: 0 },
+    salidaIndex: 6,
+    salidaCoordYX: { y: 6, x: 0 },
     special3Index: 3,
     colored3Index: 9,
     colored3CoordYX: { y: 9, x: 0 },
@@ -543,8 +543,8 @@ export const SEAT_GEOMETRIES: Record<0 | 1 | 2 | 3, SeatGeometry> = {
   1: {
     seatIndex: 1,
     color: 'green',
-    salidaIndex: 45,
-    salidaCoordYX: { y: 0, x: 15 },
+    salidaIndex: 51,
+    salidaCoordYX: { y: 0, x: 9 },
     special3Index: 48,
     colored3Index: 54,
     colored3CoordYX: { y: 0, x: 6 },
@@ -575,8 +575,8 @@ export const SEAT_GEOMETRIES: Record<0 | 1 | 2 | 3, SeatGeometry> = {
   2: {
     seatIndex: 2,
     color: 'yellow',
-    salidaIndex: 30,
-    salidaCoordYX: { y: 15, x: 15 },
+    salidaIndex: 36,
+    salidaCoordYX: { y: 9, x: 15 },
     special3Index: 33,
     colored3Index: 39,
     colored3CoordYX: { y: 6, x: 15 },
@@ -607,8 +607,8 @@ export const SEAT_GEOMETRIES: Record<0 | 1 | 2 | 3, SeatGeometry> = {
   3: {
     seatIndex: 3,
     color: 'red',
-    salidaIndex: 15,
-    salidaCoordYX: { y: 15, x: 0 },
+    salidaIndex: 21,
+    salidaCoordYX: { y: 15, x: 6 },
     special3Index: 18,
     colored3Index: 24,
     colored3CoordYX: { y: 15, x: 9 },
