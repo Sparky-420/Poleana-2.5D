@@ -36,10 +36,11 @@
     },
     "movement": {
       "outerTrackIndices": "0..59",
-      "outerTrackSteps": "0..55",
-      "cantonSteps": "56..60",
-      "libertadStep": 61,
-      "exactFinishRoll": false
+      "outerTrackSteps": "0..54",
+      "metaSteps": "55..61",
+      "libertadStep": 62,
+      "exactFinishRoll": false,
+      "metaPath": "Each team enters its own seven-square zigzag META after completing 54 perimeter steps from its X exit; one additional step from META square 7 reaches Libertad."
     },
     "releaseRules": [
       {
@@ -103,8 +104,140 @@
     "invariants": [
       "All implementations must use this same ruleset and turn order.",
       "No platform may silently override board coordinates or release combinations.",
-      "Visual presentation may differ, game-state transitions may not."
-    ]
+      "Visual presentation may differ, game-state transitions may not.",
+      "CASA is the seven-square lateral safe lane; META is the separate seven-square endgame zigzag."
+    ],
+    "meta": {
+      "coordinateOrder": "Y,X; 1-based reference coordinates",
+      "squaresPerTeam": 7,
+      "paths": {
+        "AZUL": [
+          [
+            2,
+            2
+          ],
+          [
+            2,
+            3
+          ],
+          [
+            3,
+            2
+          ],
+          [
+            3,
+            3
+          ],
+          [
+            3,
+            4
+          ],
+          [
+            4,
+            3
+          ],
+          [
+            4,
+            4
+          ]
+        ],
+        "ROJO": [
+          [
+            15,
+            2
+          ],
+          [
+            14,
+            2
+          ],
+          [
+            15,
+            3
+          ],
+          [
+            14,
+            3
+          ],
+          [
+            13,
+            3
+          ],
+          [
+            14,
+            4
+          ],
+          [
+            13,
+            4
+          ]
+        ],
+        "AMARILLO": [
+          [
+            15,
+            15
+          ],
+          [
+            15,
+            14
+          ],
+          [
+            14,
+            15
+          ],
+          [
+            14,
+            14
+          ],
+          [
+            14,
+            13
+          ],
+          [
+            13,
+            14
+          ],
+          [
+            13,
+            13
+          ]
+        ],
+        "VERDE": [
+          [
+            2,
+            15
+          ],
+          [
+            3,
+            15
+          ],
+          [
+            2,
+            14
+          ],
+          [
+            3,
+            14
+          ],
+          [
+            4,
+            14
+          ],
+          [
+            3,
+            13
+          ],
+          [
+            4,
+            13
+          ]
+        ]
+      }
+    },
+    "safeRoute": {
+      "squaresPerLane": 7,
+      "entersAt": "own or rival CASA lateral bifurcation on perimeter",
+      "rule": "A reo may choose a lateral safe lane when crossing its bifurcation; after lane square 7 it converges to the perimeter at the canonical convergence index. The player's own lane is not traversed as a shortcut."
+    }
   },
   "provenance": {
     "rulesReference": "Sparky-420/Poleana-2.5D/src/game/rulesEngine.ts",
