@@ -293,10 +293,10 @@ test('8-9. Salidas, entradas al META, escaleras moradas y entrada exacta a Liber
   assert.equal(SEAT_GEOMETRIES[3].salidaIndex, 21);
   assert.equal(SEAT_GEOMETRIES[3].metaEntryIndex, 15);
 
-  assert.equal(ROWS[5][5].label, '6-6');
-  assert.equal(ROWS[5][10].label, '6-11');
-  assert.equal(ROWS[10][10].label, '11-11');
-  assert.equal(ROWS[10][5].label, '11-6');
+  assert.equal(SEAT_GEOMETRIES[0].metaCoords.length, 7);
+  assert.equal(SEAT_GEOMETRIES[1].metaCoords.length, 7);
+  assert.equal(SEAT_GEOMETRIES[2].metaCoords.length, 7);
+  assert.equal(SEAT_GEOMETRIES[3].metaCoords.length, 7);
 
   const state = makeReadyState();
   state.players[0].tokens[0].prisonState = 'EN_META';
