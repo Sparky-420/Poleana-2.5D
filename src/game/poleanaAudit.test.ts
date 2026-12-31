@@ -147,7 +147,7 @@ test('1. Matriz lógica 16x16 tiene 256 celdas únicas y clasificación exacta',
   assert.equal(counts.PERIMETER, 60);
   assert.equal(counts.BASE_CELL, 28);
   assert.equal(counts.ALT_SAFE_LANE, 28);
-  assert.equal(counts.CANTON_LANE, 8);
+  assert.equal(counts.META_LANE, 8);
   assert.equal(counts.STAIR_LIBERTAD, 4);
   assert.equal(counts.COURTYARD, 128);
 });
@@ -283,15 +283,15 @@ test('6-7. Rutas interiores seguras 1..7 son continuas y conectan bifurcación 1
 });
 
 // 8 & 9. Entradas/Salidas + Purple stairs + exact Libertad entry
-test('8-9. Salidas, entradas al Cantón, escaleras moradas y entrada exacta a Libertad', () => {
-  assert.equal(SEAT_GEOMETRIES[0].salidaIndex, 0);
-  assert.equal(SEAT_GEOMETRIES[0].cantonEntryIndex, 55);
-  assert.equal(SEAT_GEOMETRIES[1].salidaIndex, 45);
-  assert.equal(SEAT_GEOMETRIES[1].cantonEntryIndex, 40);
-  assert.equal(SEAT_GEOMETRIES[2].salidaIndex, 30);
-  assert.equal(SEAT_GEOMETRIES[2].cantonEntryIndex, 25);
-  assert.equal(SEAT_GEOMETRIES[3].salidaIndex, 15);
-  assert.equal(SEAT_GEOMETRIES[3].cantonEntryIndex, 10);
+test('8-9. Salidas, entradas al META, escaleras moradas y entrada exacta a Libertad', () => {
+  assert.equal(SEAT_GEOMETRIES[0].salidaIndex, 6);
+  assert.equal(SEAT_GEOMETRIES[0].metaEntryIndex, 0);
+  assert.equal(SEAT_GEOMETRIES[1].salidaIndex, 51);
+  assert.equal(SEAT_GEOMETRIES[1].metaEntryIndex, 45);
+  assert.equal(SEAT_GEOMETRIES[2].salidaIndex, 36);
+  assert.equal(SEAT_GEOMETRIES[2].metaEntryIndex, 30);
+  assert.equal(SEAT_GEOMETRIES[3].salidaIndex, 21);
+  assert.equal(SEAT_GEOMETRIES[3].metaEntryIndex, 15);
 
   assert.equal(ROWS[5][5].label, '6-6');
   assert.equal(ROWS[5][10].label, '6-11');
@@ -300,9 +300,9 @@ test('8-9. Salidas, entradas al Cantón, escaleras moradas y entrada exacta a Li
 
   const state = makeReadyState();
   state.players[0].tokens[0].prisonState = 'EN_META';
-  state.players[0].tokens[0].location = 'CANTON';
-  state.players[0].tokens[0].stepsWalked = 59;
-  state.players[0].tokens[0].cantonSlot = 3;
+  state.players[0].tokens[0].location = 'META';
+  state.players[0].tokens[0].stepsWalked = 60;
+  state.players[0].tokens[0].metaSlot = 5;
   const res = resolveDiceRoll(state, [2, 3]);
   assert.ok(res.nextState.legalMoves.some((m) => m.steps === 2 && m.willReachLibertad));
   assert.ok(!res.nextState.legalMoves.some((m) => m.steps === 3 || m.steps === 5));
@@ -585,7 +585,7 @@ test('Audit 1-3. 16 reos inician ENCARCELADO en el patio central abierto alreded
       assert.equal(tok.logicalCoordYX, null);
       assert.equal(tok.trackIndex, null);
       assert.equal(tok.altLane, null);
-      assert.equal(tok.cantonSlot, null);
+      assert.equal(tok.metaSlot, null);
 
       const logPos = getTokenLogicalPosition(tok, player.seatIndex);
       assert.equal(logPos.prisonState, 'ENCARCELADO');
@@ -973,7 +973,7 @@ test('Audit 15. Policías Corruptos: casillas 3 reales (Azul/Rojo/Amarillo/Verde
           toSteps: POLICE_HOME_STEPS + 3,
           toTrackIndex: (expected.trackIndex + 3) % 60,
           toAltLane: null,
-          toCantonSlot: null,
+          toMetaSlot: null,
           toCoordYX: getCoordYXForTrackIndex((expected.trackIndex + 3) % 60),
           willCaptureTokenIds: ['dummy_victim'],
           willReachLibertad: false,
@@ -1253,10 +1253,10 @@ test('Audit 15. Policías Corruptos: casillas 3 reales (Azul/Rojo/Amarillo/Verde
       t.stepsWalked = LIBERTAD_STEP;
     }
   });
-  winState.players[0].tokens[0].location = 'CANTON';
+  winState.players[0].tokens[0].location = 'META';
   winState.players[0].tokens[0].prisonState = 'EN_META';
-  winState.players[0].tokens[0].stepsWalked = 60;
-  winState.players[0].tokens[0].cantonSlot = 4;
+  winState.players[0].tokens[0].stepsWalked = 61;
+  winState.players[0].tokens[0].metaSlot = 6;
   const winRoll = resolveDiceRoll(winState, [1, 2]);
   const winMove = winRoll.nextState.legalMoves.find((m) => m.willReachLibertad)!;
   const winRes = applyMoveOption(winRoll.nextState, winMove);
