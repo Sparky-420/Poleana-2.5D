@@ -1,0 +1,176 @@
+{
+  "schemaVersion": "1.0.0",
+  "contract": "poleana-lecumberri",
+  "purpose": "Conformance vectors. Each repository may implement its own engine and release independently; these cases define expected shared behavior.",
+  "cases": [
+    {
+      "id": "turn-order",
+      "given": {
+        "activeColor": "AZUL"
+      },
+      "expect": {
+        "nextColor": "ROJO"
+      },
+      "sequence": [
+        "AZUL",
+        "ROJO",
+        "AMARILLO",
+        "VERDE"
+      ]
+    },
+    {
+      "id": "release-sum-six",
+      "given": {
+        "dice": [
+          1,
+          5
+        ],
+        "prisonersInJail": 4
+      },
+      "expect": {
+        "legalRelease": {
+          "kind": "ESCAPE_SUM6",
+          "targetStep": 0,
+          "pieces": 1,
+          "consumeDice": 2
+        }
+      }
+    },
+    {
+      "id": "release-six-three",
+      "given": {
+        "dice": [
+          6,
+          3
+        ],
+        "prisonersInJail": 4
+      },
+      "expect": {
+        "legalRelease": {
+          "kind": "ESCAPE_6_3",
+          "targetStep": 3,
+          "pieces": 1,
+          "consumeDice": 2
+        }
+      }
+    },
+    {
+      "id": "release-double-six-pair",
+      "given": {
+        "dice": [
+          6,
+          6
+        ],
+        "prisonersInJail": 2
+      },
+      "expect": {
+        "legalRelease": {
+          "kind": "ESCAPE_DOUBLE6_PAIR",
+          "targetStep": 0,
+          "pieces": 2,
+          "consumeDice": 2
+        }
+      }
+    },
+    {
+      "id": "release-double-six-advance",
+      "given": {
+        "dice": [
+          6,
+          6
+        ],
+        "prisonersInJail": 1
+      },
+      "expect": {
+        "legalRelease": {
+          "kind": "ESCAPE_DOUBLE6_ADV6",
+          "targetStep": 6,
+          "pieces": 1,
+          "consumeDice": 2
+        }
+      }
+    },
+    {
+      "id": "tower-cap",
+      "given": {
+        "sameColorPiecesAtDestination": 2,
+        "incomingPieces": 1
+      },
+      "expect": {
+        "moveLegal": false,
+        "reason": "MAX_TWO_SAME_COLOR_PIECES"
+      }
+    },
+    {
+      "id": "enemy-tower-blocks",
+      "given": {
+        "enemyPiecesAtDestination": 2,
+        "enemySameColor": true
+      },
+      "expect": {
+        "moveLegal": false,
+        "reason": "ENEMY_TOWER_BLOCKS"
+      }
+    },
+    {
+      "id": "safe-cell-protection",
+      "given": {
+        "destinationIsSafe": true,
+        "enemyPiecesAtDestination": 1
+      },
+      "expect": {
+        "capture": false
+      }
+    },
+    {
+      "id": "enemy-single-capture",
+      "given": {
+        "destinationIsSafe": false,
+        "enemyPiecesAtDestination": 1
+      },
+      "expect": {
+        "capture": true
+      }
+    },
+    {
+      "id": "enemy-tower-immune",
+      "given": {
+        "destinationIsSafe": false,
+        "enemyPiecesAtDestination": 2,
+        "enemySameColor": true
+      },
+      "expect": {
+        "capture": false
+      }
+    },
+    {
+      "id": "coordinate-convention",
+      "given": {
+        "logicalCell": {
+          "y": 0,
+          "x": 0
+        }
+      },
+      "expect": {
+        "origin": "top-left",
+        "coordinateOrder": "Y,X"
+      }
+    },
+    {
+      "id": "track-direction",
+      "given": {
+        "trackIndex": 0
+      },
+      "expect": {
+        "direction": "counter-clockwise",
+        "trackSize": 60
+      }
+    }
+  ],
+  "implementationPolicy": [
+    "Repositories do not need identical source code, branches, release dates, or UI.",
+    "Each engine must pass these same behavioral vectors before claiming rules compatibility.",
+    "Platform-specific rendering and input may differ; game-state outcomes may not.",
+    "When a rule changes, increment schemaVersion and update vectors deliberately."
+  ]
+}
