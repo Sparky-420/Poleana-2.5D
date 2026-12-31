@@ -274,6 +274,7 @@ export interface AltSafeLaneSpec {
   readonly bifurcationTrackIdx: number; // Cell labeled '14' before X
   readonly convergenceTrackIdx: number; // Cell labeled '4' after 3
   readonly coordsYX: readonly GridCoordYX[]; // 7 safe cells labeled '1'..'7'
+  readonly centersYX: readonly GeometricPointYX[];
 }
 
 export const ALT_SAFE_LANES: Record<AltLaneSide, AltSafeLaneSpec> = {
