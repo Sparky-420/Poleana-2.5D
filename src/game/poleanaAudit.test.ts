@@ -564,7 +564,7 @@ test('14. Coherencia motor <-> renderizador (hitTest, fase SELECCIONANDO_REO y r
   const greenToken = greenPlayer.tokens[0];
   greenToken.prisonState = 'EN_CIRCUITO';
   greenToken.location = 'TRACK';
-  greenToken.stepsWalked = 19; // una casilla antes de la bifurcación absoluta 5
+  greenToken.stepsWalked = 13; // Verde sale en 51; 51 + 13 = track 4, una casilla antes de la bifurcación 5
   greenToken.trackIndex = 4;
   const rGreen = resolveDiceRoll(stGreen, [1, 2]);
   assert.ok(rGreen.nextState.legalMoves.some((m) => m.kind === 'ADVANCE' && m.toAltLane === null));
