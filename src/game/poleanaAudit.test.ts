@@ -420,11 +420,11 @@ test('12. Torres bloquean el paso, son inmunes a captura y no pueden entrar a Ru
   st.players[0].tokens[1].stepsWalked = 2;
   st.players[0].tokens[1].trackIndex = 2;
 
-  st.currentPlayerIdx = greenIdx; // Green (salidaIndex = 45 -> track 1 = step 16)
+  st.currentPlayerIdx = greenIdx; // Green (salidaIndex = 51); step 7 is track 58, +4 reaches track 2
   st.players[greenIdx].tokens[0].prisonState = 'EN_CIRCUITO';
   st.players[greenIdx].tokens[0].location = 'TRACK';
-  st.players[greenIdx].tokens[0].stepsWalked = 16;
-  st.players[greenIdx].tokens[0].trackIndex = 1;
+  st.players[greenIdx].tokens[0].stepsWalked = 7;
+  st.players[greenIdx].tokens[0].trackIndex = 58;
 
   const r = resolveDiceRoll(st, [1, 3]);
   assert.equal(r.nextState.legalMoves.length, 0);
