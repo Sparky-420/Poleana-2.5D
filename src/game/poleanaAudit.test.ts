@@ -443,7 +443,7 @@ test('12. Torres bloquean el paso, son inmunes a captura y no pueden entrar a Ru
   // Keep it away from the tower at track 5, which correctly blocks that route.
   stTower.players[0].tokens[2].prisonState = 'EN_CIRCUITO';
   stTower.players[0].tokens[2].location = 'TRACK';
-  stTower.players[0].tokens[2].stepsWalked = 19;
+  stTower.players[0].tokens[2].stepsWalked = 13; // Blue salidaIndex 6 -> track 19
   stTower.players[0].tokens[2].trackIndex = 19;
 
   const r2 = resolveDiceRoll(stTower, [2, 1]);
