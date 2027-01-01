@@ -820,7 +820,7 @@ test('Audit 13c. Liberación saca únicamente al reo autorizado del patio hacia 
   assert.equal(stillEncarcelado.length, 15);
   const released = res.nextState.players[0].tokens.find((t) => t.id === move.tokenId)!;
   assert.equal(released.prisonState, 'EN_CIRCUITO');
-  assert.deepEqual(released.logicalCoordYX, getCoordYXForTrackIndex(3));
+  assert.deepEqual(released.logicalCoordYX, getCoordYXForTrackIndex((SEAT_GEOMETRIES[0].salidaIndex + 3) % 60));
 });
 
 // Audit 13d: 2.5D coordinate overlay ON/OFF, hitTest on courtyard prisoners & hop animation
