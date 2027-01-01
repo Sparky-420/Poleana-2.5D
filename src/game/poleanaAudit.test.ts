@@ -378,17 +378,18 @@ test('11. Captura en casilla vulnerable devuelve ficha rival a Celda (ENCARCELAD
   st.players[0].tokens[0].prisonState = 'EN_CIRCUITO';
   st.players[0].tokens[0].location = 'TRACK';
   st.players[0].tokens[0].stepsWalked = 1;
-  st.players[0].tokens[0].trackIndex = 1;
+  st.players[0].tokens[0].trackIndex = 7; // Azul X=6, más 1 paso
   st.players[0].tokens[1].prisonState = 'EN_CIRCUITO';
   st.players[0].tokens[1].location = 'TRACK';
   st.players[0].tokens[1].stepsWalked = 10;
-  st.players[0].tokens[1].trackIndex = 10;
+  st.players[0].tokens[1].trackIndex = 16; // Azul X=6, más 10 pasos
 
-  assert.equal(isTrackIndexSafe(4), false);
+  // Azul avanza 1 + (3+2) = 6 pasos desde su X (índice 6), aterriza en índice 12.
+  assert.equal(isTrackIndexSafe(12), false);
   st.players[redIdx].tokens[0].prisonState = 'EN_CIRCUITO';
   st.players[redIdx].tokens[0].location = 'TRACK';
-  st.players[redIdx].tokens[0].stepsWalked = (4 - 15 + 60) % 60;
-  st.players[redIdx].tokens[0].trackIndex = 4;
+  st.players[redIdx].tokens[0].stepsWalked = (12 - 21 + 60) % 60;
+  st.players[redIdx].tokens[0].trackIndex = 12;
 
   const rolled = resolveDiceRoll(st, [3, 2]);
   assert.ok(rolled.nextState.legalMoves.every((m) => m.priorityTier === 'PEGAR'));
