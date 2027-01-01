@@ -745,7 +745,7 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
     if (tok.location === 'CELDA') return s.cellShort;
     if (tok.location === 'ALT_LANE') return s.altSafeShort;
     if (tok.location === 'TRACK') return s.trackShort;
-    if (tok.location === 'CANTON') return s.cantonShort;
+    if (tok.location === 'META') return 'META';
     return s.freeShort;
   };
 
@@ -1115,7 +1115,7 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
                   const trackCount = p.tokens.filter(
                     (t) => !t.isPolice && (t.location === 'TRACK' || t.location === 'ALT_LANE')
                   ).length;
-                  const cantonCount = p.tokens.filter((t) => !t.isPolice && t.location === 'CANTON').length;
+                  const metaCount = p.tokens.filter((t) => !t.isPolice && t.location === 'META').length;
                   const freeCount = p.tokens.filter((t) => !t.isPolice && t.location === 'LIBERTAD').length;
 
                   return (
@@ -1162,7 +1162,7 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
                           {trackCount}
                         </div>
                         <div className="rounded bg-[#070B11]/75 py-0.5 text-[#FBBF24]" title={s.inCanton}>
-                          {cantonCount}
+                          {metaCount}
                         </div>
                         <div
                           className="rounded bg-[#070B11]/75 py-0.5 font-bold text-[#22C55E]"
@@ -1193,7 +1193,7 @@ export const GameBoardView: React.FC<GameBoardViewProps> = ({
               <div className="mt-1 grid grid-cols-4 gap-1 text-center text-[8px] font-semibold text-[#64748B]">
                 <span className="truncate">{s.cellShort}</span>
                 <span className="truncate">{s.trackShort}</span>
-                <span className="truncate">{s.cantonShort}</span>
+                <span className="truncate">{s.metaShort}</span>
                 <span className="truncate">{s.freeShort}</span>
               </div>
             </div>

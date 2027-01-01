@@ -1,0 +1,247 @@
+{
+  "schemaVersion": "1.0.0",
+  "gameId": "poleana-lecumberri",
+  "canonical": {
+    "board": {
+      "rows": 16,
+      "columns": 16,
+      "coordinateOrder": "Y,X",
+      "origin": "top-left",
+      "trackDirection": "counter-clockwise",
+      "interface": {
+        "width": 1344,
+        "height": 756
+      }
+    },
+    "players": {
+      "colors": [
+        "AZUL",
+        "ROJO",
+        "AMARILLO",
+        "VERDE"
+      ],
+      "turnOrder": [
+        "AZUL",
+        "ROJO",
+        "AMARILLO",
+        "VERDE"
+      ],
+      "seatIndex": {
+        "AZUL": 0,
+        "ROJO": 3,
+        "AMARILLO": 2,
+        "VERDE": 1
+      },
+      "piecesPerPlayer": 4
+    },
+    "movement": {
+      "outerTrackIndices": "0..59",
+      "outerTrackSteps": "0..54",
+      "metaSteps": "55..61",
+      "libertadStep": 62,
+      "exactFinishRoll": false,
+      "metaPath": "Each team enters its own seven-square zigzag META after completing 54 perimeter steps from its X exit; one additional step from META square 7 reaches Libertad."
+    },
+    "releaseRules": [
+      {
+        "id": "ESCAPE_DOUBLE6_PAIR",
+        "dice": [
+          6,
+          6
+        ],
+        "targetStep": 0,
+        "pieces": 2,
+        "consumeBothDice": true
+      },
+      {
+        "id": "ESCAPE_DOUBLE6_ADV6",
+        "dice": [
+          6,
+          6
+        ],
+        "targetStep": 6,
+        "pieces": 1,
+        "consumeBothDice": true
+      },
+      {
+        "id": "ESCAPE_6_3",
+        "dice": [
+          6,
+          3
+        ],
+        "targetStep": 3,
+        "pieces": 1,
+        "consumeBothDice": true,
+        "orderIndependent": true
+      },
+      {
+        "id": "ESCAPE_SUM6",
+        "sum": 6,
+        "excludeAnyDie6": true,
+        "targetStep": 0,
+        "pieces": 1,
+        "consumeBothDice": true
+      }
+    ],
+    "stacking": {
+      "maxSameColorReosPerCell": 2,
+      "enemyTowerBlocksLanding": true,
+      "enemyTowerBlocksPath": true,
+      "safeCellsBlockCapture": true
+    },
+    "capture": {
+      "allowedOnlyOutsideSafeCells": true,
+      "enemySingleCanBeCaptured": true,
+      "enemyTowerImmune": true,
+      "policeAreSeparateCharacters": true
+    },
+    "police": {
+      "enabledByMode": true,
+      "ownColored3CellAnchor": true,
+      "automaticInterception": true,
+      "notDiceDriven": true
+    },
+    "invariants": [
+      "All implementations must use this same ruleset and turn order.",
+      "No platform may silently override board coordinates or release combinations.",
+      "Visual presentation may differ, game-state transitions may not.",
+      "CASA is the seven-square lateral safe lane; META is the separate seven-square endgame zigzag."
+    ],
+    "meta": {
+      "coordinateOrder": "Y,X; 1-based reference coordinates",
+      "squaresPerTeam": 7,
+      "paths": {
+        "AZUL": [
+          [
+            2,
+            2
+          ],
+          [
+            2,
+            3
+          ],
+          [
+            3,
+            2
+          ],
+          [
+            3,
+            3
+          ],
+          [
+            3,
+            4
+          ],
+          [
+            4,
+            3
+          ],
+          [
+            4,
+            4
+          ]
+        ],
+        "ROJO": [
+          [
+            15,
+            2
+          ],
+          [
+            14,
+            2
+          ],
+          [
+            15,
+            3
+          ],
+          [
+            14,
+            3
+          ],
+          [
+            13,
+            3
+          ],
+          [
+            14,
+            4
+          ],
+          [
+            13,
+            4
+          ]
+        ],
+        "AMARILLO": [
+          [
+            15,
+            15
+          ],
+          [
+            15,
+            14
+          ],
+          [
+            14,
+            15
+          ],
+          [
+            14,
+            14
+          ],
+          [
+            14,
+            13
+          ],
+          [
+            13,
+            14
+          ],
+          [
+            13,
+            13
+          ]
+        ],
+        "VERDE": [
+          [
+            2,
+            15
+          ],
+          [
+            3,
+            15
+          ],
+          [
+            2,
+            14
+          ],
+          [
+            3,
+            14
+          ],
+          [
+            4,
+            14
+          ],
+          [
+            3,
+            13
+          ],
+          [
+            4,
+            13
+          ]
+        ]
+      }
+    },
+    "safeRoute": {
+      "squaresPerLane": 7,
+      "entersAt": "own or rival CASA lateral bifurcation on perimeter",
+      "rule": "A reo may choose a lateral safe lane when crossing its bifurcation; after lane square 7 it converges to the perimeter at the canonical convergence index. The player's own lane is not traversed as a shortcut."
+    }
+  },
+  "provenance": {
+    "rulesReference": "Sparky-420/Poleana-2.5D/src/game/rulesEngine.ts",
+    "geometryReference": "Sparky-420/Poleana-2.5D/src/game/boardGeometry.ts",
+    "coordinateReference": "Sparky-420/AI-Studio-/RECORRIDO-COORDENADAS-POLEANA.md"
+  }
+}

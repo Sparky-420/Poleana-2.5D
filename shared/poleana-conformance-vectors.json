@@ -1,0 +1,343 @@
+{
+  "schemaVersion": "1.0.0",
+  "contract": "poleana-lecumberri",
+  "purpose": "Cross-platform conformance vectors for the single canonical Poleana ruleset. Every repository and engine must implement this same contract.",
+  "cases": [
+    {
+      "id": "turn-order",
+      "given": {
+        "activeColor": "AZUL"
+      },
+      "expect": {
+        "nextColor": "ROJO"
+      },
+      "sequence": [
+        "AZUL",
+        "ROJO",
+        "AMARILLO",
+        "VERDE"
+      ]
+    },
+    {
+      "id": "release-sum-six",
+      "given": {
+        "dice": [
+          1,
+          5
+        ],
+        "prisonersInJail": 4
+      },
+      "expect": {
+        "legalRelease": {
+          "kind": "ESCAPE_SUM6",
+          "targetStep": 0,
+          "pieces": 1,
+          "consumeDice": 2
+        }
+      }
+    },
+    {
+      "id": "release-six-three",
+      "given": {
+        "dice": [
+          6,
+          3
+        ],
+        "prisonersInJail": 4
+      },
+      "expect": {
+        "legalRelease": {
+          "kind": "ESCAPE_6_3",
+          "targetStep": 3,
+          "pieces": 1,
+          "consumeDice": 2
+        }
+      }
+    },
+    {
+      "id": "release-double-six-pair",
+      "given": {
+        "dice": [
+          6,
+          6
+        ],
+        "prisonersInJail": 2
+      },
+      "expect": {
+        "legalRelease": {
+          "kind": "ESCAPE_DOUBLE6_PAIR",
+          "targetStep": 0,
+          "pieces": 2,
+          "consumeDice": 2
+        }
+      }
+    },
+    {
+      "id": "release-double-six-advance",
+      "given": {
+        "dice": [
+          6,
+          6
+        ],
+        "prisonersInJail": 1
+      },
+      "expect": {
+        "legalRelease": {
+          "kind": "ESCAPE_DOUBLE6_ADV6",
+          "targetStep": 6,
+          "pieces": 1,
+          "consumeDice": 2
+        }
+      }
+    },
+    {
+      "id": "tower-cap",
+      "given": {
+        "sameColorPiecesAtDestination": 2,
+        "incomingPieces": 1
+      },
+      "expect": {
+        "moveLegal": false,
+        "reason": "MAX_TWO_SAME_COLOR_PIECES"
+      }
+    },
+    {
+      "id": "enemy-tower-blocks",
+      "given": {
+        "enemyPiecesAtDestination": 2,
+        "enemySameColor": true
+      },
+      "expect": {
+        "moveLegal": false,
+        "reason": "ENEMY_TOWER_BLOCKS"
+      }
+    },
+    {
+      "id": "safe-cell-protection",
+      "given": {
+        "destinationIsSafe": true,
+        "enemyPiecesAtDestination": 1
+      },
+      "expect": {
+        "capture": false
+      }
+    },
+    {
+      "id": "enemy-single-capture",
+      "given": {
+        "destinationIsSafe": false,
+        "enemyPiecesAtDestination": 1
+      },
+      "expect": {
+        "capture": true
+      }
+    },
+    {
+      "id": "enemy-tower-immune",
+      "given": {
+        "destinationIsSafe": false,
+        "enemyPiecesAtDestination": 2,
+        "enemySameColor": true
+      },
+      "expect": {
+        "capture": false
+      }
+    },
+    {
+      "id": "coordinate-convention",
+      "given": {
+        "logicalCell": {
+          "y": 0,
+          "x": 0
+        }
+      },
+      "expect": {
+        "origin": "top-left",
+        "coordinateOrder": "Y,X"
+      }
+    },
+    {
+      "id": "track-direction",
+      "given": {
+        "trackIndex": 0
+      },
+      "expect": {
+        "direction": "counter-clockwise",
+        "trackSize": 60
+      }
+    },
+    {
+      "id": "canonical-meta-length",
+      "given": {
+        "perimeterStepsFromX": 54
+      },
+      "expect": {
+        "metaSquares": 7,
+        "metaStepRange": [
+          55,
+          61
+        ],
+        "libertadStep": 62
+      }
+    },
+    {
+      "id": "canonical-meta-blue",
+      "given": {
+        "team": "AZUL"
+      },
+      "expect": {
+        "zigzagYX": [
+          [
+            2,
+            2
+          ],
+          [
+            2,
+            3
+          ],
+          [
+            3,
+            2
+          ],
+          [
+            3,
+            3
+          ],
+          [
+            3,
+            4
+          ],
+          [
+            4,
+            3
+          ],
+          [
+            4,
+            4
+          ]
+        ]
+      }
+    },
+    {
+      "id": "canonical-meta-red",
+      "given": {
+        "team": "ROJO"
+      },
+      "expect": {
+        "zigzagYX": [
+          [
+            15,
+            2
+          ],
+          [
+            14,
+            2
+          ],
+          [
+            15,
+            3
+          ],
+          [
+            14,
+            3
+          ],
+          [
+            13,
+            3
+          ],
+          [
+            14,
+            4
+          ],
+          [
+            13,
+            4
+          ]
+        ]
+      }
+    },
+    {
+      "id": "canonical-meta-yellow",
+      "given": {
+        "team": "AMARILLO"
+      },
+      "expect": {
+        "zigzagYX": [
+          [
+            15,
+            15
+          ],
+          [
+            15,
+            14
+          ],
+          [
+            14,
+            15
+          ],
+          [
+            14,
+            14
+          ],
+          [
+            14,
+            13
+          ],
+          [
+            13,
+            14
+          ],
+          [
+            13,
+            13
+          ]
+        ]
+      }
+    },
+    {
+      "id": "canonical-meta-green",
+      "given": {
+        "team": "VERDE"
+      },
+      "expect": {
+        "zigzagYX": [
+          [
+            2,
+            15
+          ],
+          [
+            3,
+            15
+          ],
+          [
+            2,
+            14
+          ],
+          [
+            3,
+            14
+          ],
+          [
+            4,
+            14
+          ],
+          [
+            3,
+            13
+          ],
+          [
+            4,
+            13
+          ]
+        ]
+      }
+    }
+  ],
+  "implementationPolicy": [
+    "The canonical ruleset is singular and authoritative across all repositories and platforms.",
+    "Each engine may use different internal architecture, but must produce the same legal moves, state transitions, geometry and outcomes.",
+    "No repository may independently redefine rules, board coordinates, turn order, or release combinations.",
+    "Platform-specific rendering and input may differ; game-state outcomes may not.",
+    "When the canonical rules change, increment schemaVersion and update every implementation and conformance vector together."
+  ]
+}

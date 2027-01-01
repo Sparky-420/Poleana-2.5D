@@ -2,7 +2,7 @@ export type GameMode = 'clasica';
 export type AIDifficulty = 'novato' | 'tactico' | 'despiadado';
 export type Language = 'es' | 'en';
 export type PlayerColor = 'blue' | 'red' | 'yellow' | 'green';
-export type TokenLocation = 'CELDA' | 'TRACK' | 'ALT_LANE' | 'CANTON' | 'LIBERTAD';
+export type TokenLocation = 'CELDA' | 'TRACK' | 'ALT_LANE' | 'META' | 'LIBERTAD';
 export type PrisonTokenState =
   | 'ENCARCELADO'
   | 'EN_CIRCUITO'
@@ -49,10 +49,10 @@ export interface TokenState {
   prisonState: PrisonTokenState;
   location: TokenLocation;
   logicalCoordYX: GridCoordYX | null; // Strict separation: null while ENCARCELADO or LIBRE
-  stepsWalked: number; // -1 in CELDA, 0..55 on TRACK/ALT_LANE (or 0..59 wrapping for police), 56..60 in CANTON, 61 in LIBERTAD
+  stepsWalked: number; // -1 in CELDA, 0..54 on TRACK, 55..61 in META, 62 in LIBERTAD
   trackIndex: number | null; // 0..59 when on TRACK
   altLane: AltLanePos | null; // 0..6 when inside one of the 4 inner safe lanes
-  cantonSlot: number | null; // 0..4 when in CANTON
+  metaSlot: number | null; // 0..6 when in META
 }
 
 export interface PlayerState {
@@ -91,7 +91,7 @@ export interface LegalMoveOption {
   toSteps: number;
   toTrackIndex: number | null;
   toAltLane: AltLanePos | null;
-  toCantonSlot: number | null;
+  toMetaSlot: number | null;
   toCoordYX: GridCoordYX;
   willCaptureTokenIds: string[];
   willReachLibertad: boolean;

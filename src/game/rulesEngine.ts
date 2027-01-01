@@ -110,7 +110,7 @@ function createPoliceTokenForPlayer(
     stepsWalked: POLICE_HOME_STEPS, // Starts and remains logically on own colored '3' tile
     trackIndex: geom.colored3Index,
     altLane: null,
-    cantonSlot: null,
+    metaSlot: null,
   };
 }
 
@@ -135,7 +135,7 @@ export function createInitialGameState(setup: MatchSetup): GameState {
       stepsWalked: -1,
       trackIndex: null,
       altLane: null,
-      cantonSlot: null,
+      metaSlot: null,
     }));
 
     if (corruptPoliceEnabled) {
@@ -297,8 +297,8 @@ function getTokensAtAltLane(state: GameState, alt: AltLanePos): TokenState[] {
   return res;
 }
 
-function getOwnTokensAtCantonSlot(player: PlayerState, slot: number): TokenState[] {
-  return player.tokens.filter((t) => t.location === 'CANTON' && t.cantonSlot === slot);
+function getOwnTokensAtMetaSlot(player: PlayerState, slot: number): TokenState[] {
+  return player.tokens.filter((t) => t.location === 'META' && t.metaSlot === slot);
 }
 
 function hasAnyTowerAtTrack(state: GameState, trackIndex: number): boolean {
@@ -400,14 +400,14 @@ function canLandOnTrack(
   return { ok: true, victims };
 }
 
-function isTrackAndCantonPathClear(
+function isTrackAndMetaPathClear(
   state: GameState,
   moverPlayerIdx: number,
   fromSteps: number,
   toSteps: number
 ): boolean {
   const mover = state.players[moverPlayerIdx];
-  const cantonStart = MAX_TRACK_STEPS + 1;
+  const metaStart = MAX_TRACK_STEPS + 1;
   for (let s = fromSteps + 1; s < toSteps; s++) {
     if (s <= MAX_TRACK_STEPS) {
       const idx = getTrackIndexForSteps(mover.seatIndex, s);
@@ -415,8 +415,8 @@ function isTrackAndCantonPathClear(
         return false;
       }
     } else if (s < LIBERTAD_STEP) {
-      const slot = s - cantonStart;
-      if (getOwnTokensAtCantonSlot(mover, slot).length >= 2) {
+      const slot = s - metaStart;
+      if (getOwnTokensAtMetaSlot(mover, slot).length >= 2) {
         return false;
       }
     }
@@ -490,7 +490,7 @@ function buildPoliceArrestMove(
     toSteps,
     toTrackIndex,
     toAltLane: null,
-    toCantonSlot: null,
+    toMetaSlot: null,
     toCoordYX: getCoordYXForTrackIndex(toTrackIndex),
     willCaptureTokenIds: inmateVictims.map((v) => v.id),
     willReachLibertad: false,
@@ -498,7 +498,7 @@ function buildPoliceArrestMove(
   };
 }
 
-function buildTrackOrCantonAdvanceMove(
+function buildTrackOrMetaAdvanceMove(
   state: GameState,
   playerIdx: number,
   token: TokenState,
@@ -516,22 +516,22 @@ function buildTrackOrCantonAdvanceMove(
   if (toSteps > LIBERTAD_STEP) return null;
 
   const player = state.players[playerIdx];
-  if (!isTrackAndCantonPathClear(state, playerIdx, token.stepsWalked, toSteps)) {
+  if (!isTrackAndMetaPathClear(state, playerIdx, token.stepsWalked, toSteps)) {
     return null;
   }
 
   const toTrackIndex = getTrackIndexForSteps(player.seatIndex, toSteps);
-  const cantonStart = MAX_TRACK_STEPS + 1;
-  const toCantonSlot =
-    toSteps >= cantonStart && toSteps < LIBERTAD_STEP ? toSteps - cantonStart : null;
+  const metaStart = MAX_TRACK_STEPS + 1;
+  const toMetaSlot =
+    toSteps >= metaStart && toSteps < LIBERTAD_STEP ? toSteps - metaStart : null;
 
   let victims: TokenState[] = [];
   if (toTrackIndex !== null) {
     const landing = canLandOnTrack(state, playerIdx, toTrackIndex, 1);
     if (!landing.ok) return null;
     victims = landing.victims;
-  } else if (toCantonSlot !== null) {
-    if (getOwnTokensAtCantonSlot(player, toCantonSlot).length >= 2) {
+  } else if (toMetaSlot !== null) {
+    if (getOwnTokensAtMetaSlot(player, toMetaSlot).length >= 2) {
       return null;
     }
   }
@@ -548,7 +548,7 @@ function buildTrackOrCantonAdvanceMove(
     toSteps,
     toTrackIndex,
     toAltLane: null,
-    toCantonSlot,
+    toMetaSlot,
     toCoordYX: makeMoveCoordYX(player.seatIndex, token.tokenNumber, toSteps, null),
     willCaptureTokenIds: victims.map((v) => v.id),
     willReachLibertad: toSteps === LIBERTAD_STEP,
@@ -569,7 +569,7 @@ function buildTowerAdvanceMove(
   const toSteps = token.stepsWalked + steps;
   // Towers cannot enter Cantón simultaneously beyond MAX_TRACK_STEPS except if exact, keep towers on TRACK
   if (toSteps > MAX_TRACK_STEPS) return null;
-  if (!isTrackAndCantonPathClear(state, playerIdx, token.stepsWalked, toSteps)) return null;
+  if (!isTrackAndMetaPathClear(state, playerIdx, token.stepsWalked, toSteps)) return null;
 
   const player = state.players[playerIdx];
   const toTrackIndex = getTrackIndexForSteps(player.seatIndex, toSteps);
@@ -590,7 +590,7 @@ function buildTowerAdvanceMove(
     toSteps,
     toTrackIndex,
     toAltLane: null,
-    toCantonSlot: null,
+    toMetaSlot: null,
     toCoordYX: makeMoveCoordYX(player.seatIndex, token.tokenNumber, toSteps, null),
     willCaptureTokenIds: landing.victims.map((v) => v.id),
     willReachLibertad: false,
@@ -634,7 +634,7 @@ function buildEnterOrAdvanceAltLaneMoves(
         toSteps: token.stepsWalked, // stepsWalked remains anchored at bifurcation until convergence
         toTrackIndex: null,
         toAltLane: toAlt,
-        toCantonSlot: null,
+        toMetaSlot: null,
         toCoordYX: makeMoveCoordYX(player.seatIndex, token.tokenNumber, token.stepsWalked, toAlt),
         willCaptureTokenIds: [],
         willReachLibertad: false,
@@ -652,21 +652,21 @@ function buildEnterOrAdvanceAltLaneMoves(
     if (toSteps > LIBERTAD_STEP) return [];
 
     // Check track blocks from convStep onward
-    if (extraStepsAfterConv > 0 && !isTrackAndCantonPathClear(state, playerIdx, convStep - 1, toSteps)) {
+    if (extraStepsAfterConv > 0 && !isTrackAndMetaPathClear(state, playerIdx, convStep - 1, toSteps)) {
       return [];
     }
 
     const toTrackIndex = getTrackIndexForSteps(player.seatIndex, toSteps);
-    const cantonStart = MAX_TRACK_STEPS + 1;
-    const toCantonSlot =
-      toSteps >= cantonStart && toSteps < LIBERTAD_STEP ? toSteps - cantonStart : null;
+    const metaStart = MAX_TRACK_STEPS + 1;
+    const toMetaSlot =
+      toSteps >= metaStart && toSteps < LIBERTAD_STEP ? toSteps - metaStart : null;
 
     let victims: TokenState[] = [];
     if (toTrackIndex !== null) {
       const landing = canLandOnTrack(state, playerIdx, toTrackIndex, 1);
       if (!landing.ok) return [];
       victims = landing.victims;
-    } else if (toCantonSlot !== null && getOwnTokensAtCantonSlot(player, toCantonSlot).length >= 2) {
+    } else if (toMetaSlot !== null && getOwnTokensAtMetaSlot(player, toMetaSlot).length >= 2) {
       return [];
     }
 
@@ -681,7 +681,7 @@ function buildEnterOrAdvanceAltLaneMoves(
       toSteps,
       toTrackIndex,
       toAltLane: null,
-      toCantonSlot,
+      toMetaSlot,
       toCoordYX: makeMoveCoordYX(player.seatIndex, token.tokenNumber, toSteps, null),
       willCaptureTokenIds: victims.map((v) => v.id),
       willReachLibertad: toSteps === LIBERTAD_STEP,
@@ -698,7 +698,7 @@ function buildEnterOrAdvanceAltLaneMoves(
       if (bifStep >= 54) continue; // su propia bifurcación queda después de entrar a casa
       if (token.stepsWalked > bifStep || token.stepsWalked + steps <= bifStep) continue;
       // Only check track path up to bifStep
-      if (!isTrackAndCantonPathClear(state, playerIdx, token.stepsWalked, bifStep + 1)) continue;
+      if (!isTrackAndMetaPathClear(state, playerIdx, token.stepsWalked, bifStep + 1)) continue;
 
       const bifTrackIdx = getTrackIndexForSteps(player.seatIndex, bifStep);
       if (bifTrackIdx === null) continue;
@@ -735,7 +735,7 @@ function buildEnterOrAdvanceAltLaneMoves(
         toSteps: bifStep,
         toTrackIndex: null,
         toAltLane: toAlt,
-        toCantonSlot: null,
+        toMetaSlot: null,
         toCoordYX: makeMoveCoordYX(player.seatIndex, token.tokenNumber, bifStep, toAlt),
         willCaptureTokenIds: [],
         willReachLibertad: false,
@@ -765,7 +765,7 @@ function buildTableEscapeMoves(state: GameState, playerIdx: number, dice: number
     const targetTrackIdx = (seat.salidaIndex + targetSteps) % 60;
 
     // Check intermediate track blocks when releasing directly to step +3 or +6
-    if (targetSteps > 0 && !isTrackAndCantonPathClear(state, playerIdx, -1, targetSteps)) {
+    if (targetSteps > 0 && !isTrackAndMetaPathClear(state, playerIdx, -1, targetSteps)) {
       continue;
     }
 
@@ -789,7 +789,7 @@ function buildTableEscapeMoves(state: GameState, playerIdx: number, dice: number
         toSteps: targetSteps,
         toTrackIndex: targetTrackIdx,
         toAltLane: null,
-        toCantonSlot: null,
+        toMetaSlot: null,
         toCoordYX: coord,
         willCaptureTokenIds: landing.victims.map((v) => v.id),
         willReachLibertad: false,
@@ -808,7 +808,7 @@ function buildTableEscapeMoves(state: GameState, playerIdx: number, dice: number
           toSteps: targetSteps,
           toTrackIndex: targetTrackIdx,
           toAltLane: null,
-          toCantonSlot: null,
+          toMetaSlot: null,
           toCoordYX: coord,
           willCaptureTokenIds: landing.victims.map((v) => v.id),
           willReachLibertad: false,
@@ -835,8 +835,8 @@ export function computeLegalMoves(state: GameState): LegalMoveOption[] {
         for (const m of altMoves) {
           bonusMoves.push({ ...m, kind: 'CAPTURE_BONUS_10', id: `${m.tokenId}_bonus10_${m.toSteps}` });
         }
-      } else if (tok.location === 'TRACK' || tok.location === 'CANTON') {
-        const adv = buildTrackOrCantonAdvanceMove(
+      } else if (tok.location === 'TRACK' || tok.location === 'META') {
+        const adv = buildTrackOrMetaAdvanceMove(
           state,
           state.currentPlayerIdx,
           tok,
@@ -881,8 +881,8 @@ export function computeLegalMoves(state: GameState): LegalMoveOption[] {
         if (state.corruptPoliceEnabled && tok.location === 'TRACK') {
           pushUnique(buildPoliceArrestMove(state, state.currentPlayerIdx, tok, d));
         }
-      } else if (tok.location === 'TRACK' || tok.location === 'CANTON') {
-        pushUnique(buildTrackOrCantonAdvanceMove(state, state.currentPlayerIdx, tok, [d], d));
+      } else if (tok.location === 'TRACK' || tok.location === 'META') {
+        pushUnique(buildTrackOrMetaAdvanceMove(state, state.currentPlayerIdx, tok, [d], d));
         for (const altM of buildEnterOrAdvanceAltLaneMoves(state, state.currentPlayerIdx, tok, [d], d)) {
           pushUnique(altM);
         }
@@ -905,8 +905,8 @@ export function computeLegalMoves(state: GameState): LegalMoveOption[] {
     for (const tok of player.tokens) {
       if (tok.isPolice) {
         continue;
-      } else if (tok.location === 'TRACK' || tok.location === 'CANTON') {
-        pushUnique(buildTrackOrCantonAdvanceMove(state, state.currentPlayerIdx, tok, [d1, d2], sum));
+      } else if (tok.location === 'TRACK' || tok.location === 'META') {
+        pushUnique(buildTrackOrMetaAdvanceMove(state, state.currentPlayerIdx, tok, [d1, d2], sum));
         for (const altM of buildEnterOrAdvanceAltLaneMoves(
           state,
           state.currentPlayerIdx,
@@ -997,39 +997,39 @@ function updateTokenPosition(
   toSteps: number,
   toTrackIndex: number | null,
   toAltLane: AltLanePos | null,
-  toCantonSlot: number | null
+  toMetaSlot: number | null
 ) {
   token.stepsWalked = toSteps;
   if (token.isPolice) {
     token.location = 'TRACK';
     token.trackIndex = toTrackIndex;
     token.altLane = null;
-    token.cantonSlot = null;
+    token.metaSlot = null;
   } else if (toSteps < 0) {
     token.location = 'CELDA';
     token.trackIndex = null;
     token.altLane = null;
-    token.cantonSlot = null;
+    token.metaSlot = null;
   } else if (toSteps === LIBERTAD_STEP) {
     token.location = 'LIBERTAD';
     token.trackIndex = null;
     token.altLane = null;
-    token.cantonSlot = null;
+    token.metaSlot = null;
   } else if (toAltLane) {
     token.location = 'ALT_LANE';
     token.trackIndex = null;
     token.altLane = { ...toAltLane };
-    token.cantonSlot = null;
-  } else if (toCantonSlot !== null) {
-    token.location = 'CANTON';
+    token.metaSlot = null;
+  } else if (toMetaSlot !== null) {
+    token.location = 'META';
     token.trackIndex = null;
     token.altLane = null;
-    token.cantonSlot = toCantonSlot;
+    token.metaSlot = toMetaSlot;
   } else {
     token.location = 'TRACK';
     token.trackIndex = toTrackIndex;
     token.altLane = null;
-    token.cantonSlot = null;
+    token.metaSlot = null;
   }
 
   const synced = getTokenLogicalPosition(token, seatIndex);
@@ -1061,7 +1061,7 @@ export function applyMoveOption(state: GameState, move: LegalMoveOption): MoveRe
     move.toSteps,
     move.toTrackIndex,
     move.toAltLane,
-    move.toCantonSlot
+    move.toMetaSlot
   );
   if (partner) {
     updateTokenPosition(
@@ -1070,7 +1070,7 @@ export function applyMoveOption(state: GameState, move: LegalMoveOption): MoveRe
       move.toSteps,
       move.toTrackIndex,
       move.toAltLane,
-      move.toCantonSlot
+      move.toMetaSlot
     );
   }
 
@@ -1131,7 +1131,7 @@ export function applyMoveOption(state: GameState, move: LegalMoveOption): MoveRe
           ot.trackIndex = victimSeat.colored3Index;
           ot.logicalCoordYX = getCoordYXForTrackIndex(victimSeat.colored3Index);
           ot.altLane = null;
-          ot.cantonSlot = null;
+          ot.metaSlot = null;
         } else {
           ot.prisonState = 'ENCARCELADO';
           ot.location = 'CELDA';
@@ -1139,7 +1139,7 @@ export function applyMoveOption(state: GameState, move: LegalMoveOption): MoveRe
           ot.stepsWalked = -1;
           ot.trackIndex = null;
           ot.altLane = null;
-          ot.cantonSlot = null;
+          ot.metaSlot = null;
         }
         mover.captures += 1;
       }
@@ -1156,7 +1156,7 @@ export function applyMoveOption(state: GameState, move: LegalMoveOption): MoveRe
     token.trackIndex = moverSeat.colored3Index;
     token.logicalCoordYX = getCoordYXForTrackIndex(moverSeat.colored3Index);
     token.altLane = null;
-    token.cantonSlot = null;
+    token.metaSlot = null;
     returnedToColored3 = capturedTokens.length > 0;
   }
 
@@ -1453,7 +1453,7 @@ export function resolveDiceRoll(state: GameState, dice: [number, number]): {
       target.stepsWalked = -1;
       target.trackIndex = null;
       target.altLane = null;
-      target.cantonSlot = null;
+      target.metaSlot = null;
     }
 
     logs = addLog(
@@ -1681,7 +1681,7 @@ export function setCorruptPoliceEnabled(state: GameState, enabled: boolean): Gam
           trackIndex: geom.colored3Index,
           logicalCoordYX: getCoordYXForTrackIndex(geom.colored3Index),
           altLane: null,
-          cantonSlot: null,
+          metaSlot: null,
         }
       : createPoliceTokenForPlayer(p.seatIndex, idx);
     return {
