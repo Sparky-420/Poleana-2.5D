@@ -413,14 +413,14 @@ test('12. Torres bloquean el paso, son inmunes a captura y no pueden entrar a Ru
 
   st.players[0].tokens[0].prisonState = 'EN_CIRCUITO';
   st.players[0].tokens[0].location = 'TRACK';
-  st.players[0].tokens[0].stepsWalked = 2;
-  st.players[0].tokens[0].trackIndex = 2;
+  st.players[0].tokens[0].stepsWalked = 53;
+  st.players[0].tokens[0].trackIndex = 59;
   st.players[0].tokens[1].prisonState = 'EN_CIRCUITO';
   st.players[0].tokens[1].location = 'TRACK';
-  st.players[0].tokens[1].stepsWalked = 2;
-  st.players[0].tokens[1].trackIndex = 2;
+  st.players[0].tokens[1].stepsWalked = 53;
+  st.players[0].tokens[1].trackIndex = 59;
 
-  st.currentPlayerIdx = greenIdx; // Green (salidaIndex = 51); step 7 is track 58, +4 reaches track 2
+  st.currentPlayerIdx = greenIdx; // Green starts at track 51; from 58, both dice paths cross/land on tower at 59
   st.players[greenIdx].tokens[0].prisonState = 'EN_CIRCUITO';
   st.players[greenIdx].tokens[0].location = 'TRACK';
   st.players[greenIdx].tokens[0].stepsWalked = 7;
